@@ -1,0 +1,720 @@
+---
+title: "Laxative"
+output: html_document
+date: "2026-04-17"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+library(tidyverse)
+library(readxl)
+library(openxlsx)
+
+library(stringi)
+
+library(rnaturalearth)
+
+library(viridis)
+
+library(fpp3)
+library(ggh4x)
+
+library(ggtext)
+library(scales)
+
+library(patchwork)
+```
+
+
+```{r}
+# make df folder
+
+dir.create("../df/lax/analysis", showWarnings = TRUE, recursive = FALSE, mode = "0777")
+```
+
+
+# read files
+
+```{r}
+files_drug <- list.files("../df/lax/format", pattern = "lax") %>% str_remove("\\.RDS")
+
+files_drug
+```
+
+```{r}
+path_drug <- paste0("../df/lax/format/", files_drug, ".RDS")
+
+path_drug
+```
+
+```{r}
+for (i in 1:length(path_drug)){
+  assign(files_drug[i], readRDS(path_drug[i]))
+}
+```
+
+# read drug
+
+```{r}
+ df_drug <- readRDS("../rds/drug/annual/df_drug_annual.RDS")
+```
+
+
+```{r}
+df_lax_dem %>%
+  count(DRUG_name)
+```
+
+```{r}
+df_lax_dem %>%
+  count(ING)
+```
+
+```{r}
+# df_boj <- readRDS("../rds/boj/df_boj")
+```
+
+
+## check overall durg
+
+```{r}
+ df_lax_dem %>% distinct(DRUG_en2)
+```
+
+
+```{r}
+lax_drug_en <- df_lax_dem %>%
+  arrange(DRUG_en2) %>% distinct(DRUG_en2) %>% pull(DRUG_en2) %>% as.character()
+  
+lax_drug_en
+```
+
+```{r}
+df_lax_dem %>%
+  filter(is.na(TOTAL)) %>%
+  filter(DRUG_en2 %in% lax_drug_en[5:10]) %>%
+  distinct(YEAR_str, SHEET, DRUG_name) 
+```
+
+
+```{r}
+df_lax_dem <- df_lax_dem %>%
+  mutate(VALUE_ori = VALUE) %>%
+  mutate(VALUE_imp = replace_na(VALUE_imp, 0)) %>%
+  mutate(VALUE = VALUE_imp) %>%
+  ungroup()
+```
+
+```{r}
+df_lax_dem <- df_lax_dem %>%
+  rename(YEAR = "YEAR_str") %>%
+  mutate(DRUG_en = DRUG_en2) 
+```
+
+```{r}
+df_lax_dem <- df_lax_dem %>%
+  mutate(COST_per = as.numeric(COST_per)) %>%
+  mutate(TOTAL = replace_na(TOTAL, 0))
+```
+
+
+```{r}
+df_lax_dem %>%
+  count(DRUG_en)
+```
+
+
+
+```{r}
+df_drug_2014 <- df_drug %>%
+  filter(YEAR == "2014") %>%
+  mutate(COST_per_2014 = COST_per)
+```
+
+
+```{r}
+df_lax_old <- df_lax_dem %>%
+  filter(DRUG_en %in% lax_drug_en[1:4])
+```
+
+
+```{r}
+df_lax_old_2014 <- df_lax_old %>%
+  left_join(df_drug_2014 %>% select(COST_code, COST_per_2014),
+            by = join_by(COST_code))
+```
+
+```{r}
+df_lax_old_2014 %>%
+  filter(!is.na(COST_per_2014)) %>%distinct(DRUG_name, COST_code)
+```
+
+
+```{r}
+df_lax_old_2014 %>%
+  filter(is.na(COST_per_2014)) %>%distinct(DRUG_name, COST_code)
+```
+
+```{r}
+df_drug %>% filter(COST_code == "2359005S1011") %>% View()
+```
+
+```{r}
+df_lax_new <- df_lax_dem %>%
+  filter(DRUG_en %in% lax_drug_en[5:10]) 
+```
+
+```{r}
+df_lax_new %>%
+  filter(str_detect(DRUG_name, "モビコール")) %>%
+  distinct(DRUG_name, YEAR, COST_per) %>%
+  View()
+```
+
+```{r}
+df_lax_new %>%
+  filter(str_detect(DRUG_name, "ラクツロース|ラグノス")) %>%
+  distinct(DRUG_name, YEAR, COST_per) 
+```
+
+
+```{r}
+# add product label
+# modify drug weight
+# Macrogol LD 6.5625 g HD 13.1250 g
+# Lactulose 6.5g
+
+# total NA
+# 2021	outpt_inpr	モビコール配合内用剤ＨＤ　１３．７０４６ｇ		
+# 2021	outpt_outpr	モビコール配合内用剤ＨＤ　１３．７０４６ｇ		
+# 2022	outpt_outpr	モビコール配合内用剤　６．８５２３ｇ
+
+df_lax_new <- df_lax_new %>%
+  filter(! (YEAR == "2021" & DRUG_name == "モビコール配合内用剤ＨＤ　１３．７０４６ｇ")) %>%
+  filter(! (YEAR == "2022" & DRUG_name == "モビコール配合内用剤　６．８５２３ｇ")) %>%
+  
+  mutate(DRUG_name = case_when(DRUG_name == "ラクツロース５４．１６７％１２ｇゼリー" ~ "ラグノスＮＦ経口ゼリー分包１２ｇ　５４．１６７％",
+                                .default = DRUG_name)) %>%
+  
+  mutate(DRUG_h = stri_trans_general(DRUG_name, "Fullwidth-Halfwidth")) %>%
+  mutate(DRUG_w = str_extract(DRUG_h, "[:digit:].+")) %>%
+#  mutate(DRUG_w = case_when(DRUG_w == "	6.8523g" ~ "6.5625g",
+#                            DRUG_w == "13.7046g" ~ "13.1250g",
+#                            DRUG_w == "12g 54.167%" ~ "6.5g",
+#                            .default = DRUG_w)) %>%
+  mutate(DRUG_w = str_replace(DRUG_w, 
+                              "(?<=[:digit:])(?=[:alpha:])",
+                              " ")) %>%
+  mutate(DRUG_pro = case_when(str_detect(DRUG_h, "LD") ~ paste0(DRUG_en, "\n", DRUG_w, " (LD)"),
+                              str_detect(DRUG_h, "HD") ~ paste0(DRUG_en, "\n", DRUG_w, " (HD)"),
+                              .default = paste0(DRUG_en, "\n", DRUG_w)))
+
+df_lax_new %>%
+  distinct(DRUG_pro)
+```
+
+```{r}
+levels_lax_pro <- df_lax_new  %>%
+  distinct(DRUG_pro, DRUG_en) %>%
+  arrange(DRUG_en) %>%
+  pull(DRUG_pro)
+
+levels_lax_pro
+```
+
+```{r}
+# levels_lax_pro <- c(levels_lax_pro[2],
+#                    levels_lax_pro[3],
+#                    levels_lax_pro[4:9],
+#                    levels_lax_pro[1])
+```
+
+```{r}
+df_lax_new <- df_lax_new %>%
+  mutate(DRUG_pro = factor(DRUG_pro, levels = levels_lax_pro))
+```
+
+```{r}
+df_lax_new %>%
+  distinct(YEAR,DRUG_name, DRUG_pro, COST_per) %>% View()
+```
+
+
+```{r}
+# plot individual drug price
+
+df_lax_new %>%
+  distinct(YEAR, DRUG_pro, COST_per) %>%
+  ggplot(aes(YEAR, COST_per, group = DRUG_pro)) +
+  geom_line(linewidth = 0.3)+
+  facet_wrap2(vars(DRUG_pro),
+              scales = "free",
+              ncol = 4)+
+  scale_y_continuous(limits = c(0, NA))+
+  theme_classic()
+```
+
+
+```{r}
+# get the first year price
+
+df_lax_new_ori <- df_lax_new %>%
+  distinct(DRUG_name, DRUG_en, DRUG_pro, YEAR, COST_code, COST_per) %>%
+  mutate(YEAR = as.numeric(YEAR)) %>%
+  group_by(DRUG_name) %>%
+  slice_min(YEAR) %>%
+  mutate(COST_per_2014 = COST_per)
+```
+
+```{r}
+df_lax_new_ori %>% View()
+```
+
+
+```{r}
+df_lax_new_2014 <- df_lax_new %>%
+  left_join(df_lax_new_ori %>% select(DRUG_name, COST_per_2014),
+            by = join_by(DRUG_name))
+```
+
+
+```{r}
+df_lax_new_raw <- df_lax_new_2014 %>%
+  mutate(DRUG_name = str_remove(DRUG_name, "ＬＤ")) %>%
+  distinct(DRUG_name, DRUG_en, DRUG_pro, SHEET, YEAR, .keep_all = TRUE) %>%
+  group_by(YEAR, DRUG_name, DRUG_en, DRUG_pro) %>%
+  summarise(SUM = sum(COST_per * TOTAL)) %>%
+  mutate(CAT = "Raw")
+  
+  #  %>%
+#  ggplot(aes(YEAR, SUM, group = DRUG_name))+
+#  geom_line()+
+#  facet_wrap2(vars(DRUG_name), scales = "free")+
+#  scale_y_continuous(limits = c(0, NA))+
+#  theme_classic()
+```
+
+```{r}
+df_lax_new %>%
+  filter(str_detect(DRUG_name, "ラグノス")) %>%
+  distinct(DRUG_en, YEAR, COST_per)
+```
+
+
+```{r}
+df_lax_new_adj <- df_lax_new_2014 %>%
+  mutate(DRUG_name = str_remove(DRUG_name, "ＬＤ")) %>%
+  distinct(DRUG_name, DRUG_en, DRUG_pro, SHEET, YEAR, .keep_all = TRUE) %>%
+  group_by(YEAR, DRUG_name, DRUG_en, DRUG_pro,) %>%
+  summarise(SUM = sum(COST_per_2014 * TOTAL)) %>%
+  mutate(CAT = "Adjusted")
+```
+
+```{r}
+# create product label
+
+df_lax_new_cost <- df_lax_new_raw %>%
+  bind_rows(df_lax_new_adj) %>%
+  mutate(CAT = factor(CAT, levels = c("Raw", "Adjusted"))) %>%
+  mutate(YEAR = as.numeric(YEAR))
+```
+
+
+
+
+```{r}
+# faceted plot
+
+df_lax_new_cost %>%
+  ggplot(aes(YEAR, SUM/10^9, group = CAT, colour = CAT, linetype = CAT))+
+  geom_line()+
+  scale_colour_manual(values = c("gray", "black"))+
+  facet_wrap2(vars(DRUG_pro), scales = "free",
+              ncol = 4)+
+  scale_y_continuous(limits = c(0, NA))+
+  theme_classic()+
+  theme(strip.background = element_blank(),
+        axis.text.x = element_text(angle = 90))
+
+```
+
+```{r}
+df_lax_new_cost %>%
+  group_by(DRUG_pro) %>%
+  summarise(YMAX = max(SUM/10^9)) %>%
+  arrange(desc(YMAX))
+```
+
+
+```{r}
+df_lax_scale <- df_lax_new_cost %>%
+  group_by(DRUG_pro) %>%
+  summarise(XMIN = min(YEAR),
+            XMAX = max(YEAR),
+            YMAX = max(SUM/10^9)) %>%
+  mutate(YMAX = case_when(YMAX >30 ~ 40,
+                          YMAX > 20 ~ 25,
+                          YMAX > 15 ~ 20,
+                          YMAX > 10 ~ 12,
+                          YMAX > 6 ~ 8,
+                          YMAX > 5 ~ 8,
+                          YMAX > 4 ~ 5,
+                          YMAX > 3 ~ 4)) %>%
+  mutate(YRAN = case_when(YMAX %in% c(6) ~ 3,
+                          YMAX %in% c(4, 8, 12, 20, 40) ~ 4,
+                          YMAX %in% c(5, 25) ~ 5)) %>%
+  mutate(YBRK = YMAX/YRAN) %>%
+  
+  mutate(XBRK = case_when(DRUG_pro == "Macrogol\n6.8523 g" ~ 2,
+                          XMIN %in% c(2014) ~ 5,
+                          XMIN %in% c(2017, 2018) ~ 3,
+                          XMIN %in% c(2019, 2020) ~ 2,
+                          XMIN %in% c(2021, 2022) ~ 1 )) %>%
+  
+  mutate(XLIM = case_when(DRUG_pro == "Macrogol\n6.8523 g" ~ 2020,
+                          XMIN %in% c(2017, 2019) ~ 2023 ,
+                          XMIN %in% c(2014, 2018, 2020, 2021, 2022) ~ 2024)) 
+  
+df_lax_scale
+```
+
+```{r}
+df_new_lax_dif <- df_lax_new_cost %>%
+  pivot_wider(names_from = CAT,
+              values_from = SUM) %>%
+  mutate(DIF = (Raw - Adjusted)/Adjusted * 100 )
+
+df_new_lax_dif 
+```
+
+```{r}
+df_label <- df_new_lax_dif %>% 
+  ungroup() %>%
+  mutate(YEAR= as.numeric(YEAR)) %>%
+  group_by(DRUG_pro) %>%
+  slice_max(YEAR, n = 1) %>%
+  arrange(DRUG_pro) %>%
+  select(DRUG_pro, YEAR, DIF) %>%
+  
+  mutate(label = case_when(is.nan(DIF) ~ "",
+                           abs(DIF) > 10 ~ formatC(DIF, digits = 2, format = "g"),
+                           .default = formatC(DIF, digits = 1, format ="f"))) %>%
+  mutate(label = str_trim(label, side = "both")) %>%
+  mutate(label = str_replace(label, "-", "−")) %>%
+  mutate(label = case_when(DIF > 0 ~ paste0("+", label),
+                           .default = label
+                           )) %>%
+  mutate(label =  case_when(is.nan(DIF) ~ "",
+                            .default = paste0(label, "%")))
+
+df_label
+```
+
+```{r}
+df_label_join <- df_label %>%
+  mutate(ID = paste0(DRUG_pro, "_", YEAR)) %>%
+  
+  left_join(df_new_lax_dif %>%
+              mutate(y = case_when(DIF < 0 ~ Raw,
+                                   DIF > 0 ~ Adjusted,
+                                   .default = Adjusted)) %>%
+               mutate(ID = paste0(DRUG_pro, "_", YEAR)) %>%
+              
+              select(ID, y)) %>%
+  mutate(y = y/10^9) %>%
+  
+  left_join(df_lax_scale %>% select(DRUG_pro, YMAX),
+            by = join_by(DRUG_pro)) %>%
+  
+  mutate(y = case_when(DIF < 0 ~ y - YMAX/20,
+                       DIF >=  0  | is.nan(DIF) ~ y + YMAX/20)) %>%
+  
+    mutate(vjust = case_when(DIF < 0 ~ 1,
+                           DIF >=  0 | is.nan(DIF) ~ 0)) 
+
+df_label_join
+```
+
+```{r}
+df_label_join <- df_label_join %>%
+  mutate(y = case_when(DRUG_pro %in% c("Lubiprostone\n12 μg", 
+                         "Elobixibat\n5 mg",
+                         "Macrogol\n6.8523 g (LD)",
+                         "Macrogol\n13.7046 g (HD)")  ~ y - YMAX/20,
+                       .default = y))
+```
+
+
+
+```{r}
+levels_lax_pro
+```
+
+
+```{r}
+p1_pal <-  c("#7f7f7f",
+             rep("#1f77b4", 2),
+             "#2ca02c",
+           "#17becf",
+           "#ff7f0e",
+           rep("#e377c2", 3) )
+```
+
+
+```{r}
+list_p1_c <- purrr::map2(levels_lax_pro, p1_pal, function(lax, pal){
+  
+  xmin <- df_lax_scale %>% filter(DRUG_pro == lax) %>% pull(XMIN)
+  xmax <-  df_lax_scale %>% filter(DRUG_pro == lax) %>% pull(XMAX)
+  xlim <- df_lax_scale %>% filter(DRUG_pro == lax) %>% pull(XLIM)
+  xbrk <- df_lax_scale %>% filter(DRUG_pro == lax) %>% pull(XBRK)
+  
+  ymax <- df_lax_scale %>% filter(DRUG_pro == lax) %>% pull(YMAX)
+  ybrk <- df_lax_scale %>% filter(DRUG_pro == lax) %>% pull(YBRK)
+  
+  df_label_join <- df_label_join %>% filter(DRUG_pro == lax)
+  
+ p <-  df_lax_new_cost %>%
+   filter(DRUG_pro == lax) %>%
+   
+   mutate(CAT = str_replace(CAT, "Adjusted", "Fixed-price\nadjustment")) %>%
+   mutate(CAT = factor(CAT, levels = c("Raw",
+                                       "Fixed-price\nadjustment"))) %>%
+   
+   ggplot(aes(YEAR, SUM/10^9, group = CAT, colour = CAT, linetype = CAT))+
+   geom_line(linewidth = 0.3)+
+  scale_colour_manual(values = c(pal, "black"))+
+   scale_linetype_manual(values = c(1, 3))+
+   
+   geom_text(data = df_label_join,
+             aes(x = YEAR, y = y, vjust = vjust, label = label),
+             size = 2.8, colour = "black",
+             inherit.aes = FALSE
+             )+
+   
+   scale_x_continuous(limits = c(xmin, xmax),
+                      breaks = seq(xmin, xlim, xbrk))+
+   
+   scale_y_continuous(limits = c(0, ymax ),
+                      breaks = seq(0, ymax, ybrk))+
+   coord_cartesian(clip = "off")+
+   
+   
+  guides(colour = "none",
+          linetype = guide_legend(override.aes = list(colour = "black",
+                                                      linewidth = 0.5,
+                                                      linetype = c(1, 3)) ) )+
+   
+  labs(title = lax,
+       x = "Year",
+       y = "Cost (×10<sup>9</sup> JPY)")+
+  theme_classic()+
+  theme(#plot.tag = element_text(size = 12, colour = "black", face = "bold"),
+    plot.title = element_text(size = 8, colour = "black", face = "bold", hjust = 0.5),
+    axis.title.x = element_text(size = 8, colour = "black", face = "bold"),
+        axis.title.y = element_markdown(size = 8, colour = "black", face = "bold"),
+        axis.text.x = element_text(size = 8, colour = "black"),
+        axis.text.y = element_text(size = 8, colour = "black"),
+        axis.line = element_line(linewidth= 0.3, colour = "black"),
+        axis.ticks = element_line(linewidth= 0.3, colour = "black"),
+    legend.title = element_blank(),
+    legend.text = element_text(size = 8, colour = "black"),
+       # legend.position = "none",
+    legend.margin = margin(0, 0, 0, 0, "mm"),
+    legend.key.spacing.y = unit(1, "mm"),
+    plot.margin = margin(1, 3, 1, 0, unit = "mm"))
+ 
+ return(p)
+})
+```
+
+
+
+```{r}
+for (i in 1:length(list_p1_c)){
+  print(list_p1_c[[i]])
+}
+```
+
+
+```{r}
+saveRDS(list_p1_c, "../plot/fig1/list_p1_c.RDS")
+```
+
+# create supplementary
+
+```{r}
+df_lax_new %>%
+  distinct(YEAR, DRUG_pro, COST_per) %>%
+  ggplot(aes(YEAR, COST_per, group = DRUG_pro)) +
+  geom_line(linewidth = 0.3)+
+  facet_wrap2(vars(DRUG_pro),
+              scales = "free",
+              ncol = 4)+
+  scale_y_continuous(limits = c(0, NA))+
+  theme_classic()
+```
+```{r}
+df_lax_new %>%
+  distinct(YEAR, DRUG_pro, COST_per) %>%
+  group_by(DRUG_pro) %>%
+  summarise(MAX = max(COST_per)) %>%
+  arrange(desc(MAX))
+```
+
+
+```{r}
+df_lax_scale_per <- df_lax_new %>%
+  distinct(YEAR, DRUG_pro, COST_per) %>%
+  group_by(DRUG_pro) %>%
+  summarise(YMAX = max(COST_per)) %>%
+  mutate(YMAX = case_when(YMAX > 250 ~ 300,
+                          YMAX > 150 ~ 200,
+                          YMAX > 120 ~ 150,
+                          YMAX > 100 ~ 125,
+                          YMAX > 80 ~ 100,
+                          YMAX > 60 ~ 75,
+                          YMAX > 40 ~ 50,
+                          .default = NA
+                          )) %>%
+  mutate(YBRK = case_when(YMAX %in% c(75, 150, 300) ~ 3,
+                          YMAX %in% c(200, 100) ~ 4,
+                          YMAX %in% c(50, 125) ~ 5)) %>%
+  mutate(YBRK = YMAX/YBRK)
+```
+
+```{r}
+df_lax_scale_per <- df_lax_scale_per %>%
+  left_join(df_lax_scale %>% select(DRUG_pro, XMIN, XMAX, XLIM, XBRK),
+            by = join_by(DRUG_pro))
+
+df_lax_scale_per
+```
+
+```{r}
+df_lax_scale_per <- df_lax_scale_per %>%
+  mutate(XBRK = case_when(DRUG_pro == "Macrogol\n6.8523 g" ~ 1,
+                          .default = XBRK)) %>%
+    mutate(XLIM = case_when(DRUG_pro == "Macrogol\n6.8523 g" ~ 2021,
+                          .default = XLIM)) 
+```
+
+
+```{r}
+levels_lax_pro
+```
+
+```{r}
+list_s1 <- purrr::map2(levels_lax_pro, p1_pal, function(lax, pal){
+  
+  xmin <- df_lax_scale_per %>% filter(DRUG_pro == lax) %>% pull(XMIN)
+  xmax <-  df_lax_scale_per %>% filter(DRUG_pro == lax) %>% pull(XMAX)
+  xlim <- df_lax_scale_per %>% filter(DRUG_pro == lax) %>% pull(XLIM)
+  xbrk <- df_lax_scale_per %>% filter(DRUG_pro == lax) %>% pull(XBRK)
+  
+  ymax <- df_lax_scale_per %>% filter(DRUG_pro == lax) %>% pull(YMAX)
+  ybrk <- df_lax_scale_per %>% filter(DRUG_pro == lax) %>% pull(YBRK)
+  
+ p <-  df_lax_new %>%
+   distinct(YEAR, DRUG_pro, .keep_all = TRUE) %>%
+   filter(DRUG_pro == lax) %>%
+   mutate(YEAR = as.numeric(YEAR)) %>%
+   ggplot(aes(YEAR, COST_per, group = DRUG_pro)) +
+   geom_line(linewidth = 0.3, colour = pal)+
+   geom_point(size = 1, colour = pal) +
+   
+   scale_x_continuous(limits = c(xmin, xmax),
+                      breaks = seq(xmin, xlim, xbrk))+
+   
+   scale_y_continuous(limits = c(0, ymax ),
+                      breaks = seq(0, ymax, ybrk))+
+   coord_cartesian(clip = "off")+
+   
+  labs(title = lax,
+       x = "Year",
+       y = "Unit price (JPY)")+
+  theme_classic()+
+  theme(#plot.tag = element_text(size = 12, colour = "black", face = "bold"),
+    plot.title = element_text(size = 8, colour = "black", face = "bold", hjust = 0.5),
+    axis.title.x = element_text(size = 8, colour = "black", face = "bold"),
+        axis.title.y = element_markdown(size = 8, colour = "black", face = "bold"),
+        axis.text.x = element_text(size = 8, colour = "black"),
+        axis.text.y = element_text(size = 8, colour = "black"),
+        axis.line = element_line(linewidth= 0.3, colour = "black"),
+        axis.ticks = element_line(linewidth= 0.3, colour = "black"),
+    legend.title = element_blank(),
+    legend.text = element_text(size = 8, colour = "black"),
+        legend.position = "none",
+    legend.margin = margin(0, 0, 0, 0, "mm"),
+  #  legend.key.spacing.y = unit(1, "mm"),
+    plot.margin = margin(1, 1, 1, 1, unit = "mm"))
+ 
+ return(p)
+})
+```
+
+```{r}
+for (i in 1:length(list_s1)){
+  print(list_s1[[i]])
+}
+```
+
+```{r}
+for (i in 1:length(list_s1)){
+  
+  if (i %in% 9){
+    list_s1[[i]] <- list_s1[[i]]
+  }
+  
+  else {
+    list_s1[[i]] <- list_s1[[i]]+
+      theme(axis.title.x = element_blank())
+  }
+  
+}
+```
+
+
+```{r}
+for (i in 1:length(list_s1)){
+  
+  if (i %in% c(1, 5, 9)){
+    list_s1[[i]] <- list_s1[[i]]
+  }
+  
+  else {
+    list_s1[[i]] <- list_s1[[i]]+
+      theme(axis.title.y = element_blank())
+  }
+  
+}
+```
+
+```{r}
+for (i in 1:length(list_s1)){
+  
+  assign(paste0("s1_", i), list_s1[[i]])
+  
+}
+```
+
+```{r}
+s1 <- s1_1 + s1_2 + s1_3 + s1_4 + 
+  s1_5 + s1_6 + s1_7 + s1_8 + 
+  s1_9 +
+  
+  plot_layout(design = "
+  ABCD
+  EFGH
+  I###") 
+
+s1
+```
+
+```{r}
+ggsave("../figure/FigS3.svg", s1,
+      width = 174, height = 234 * 1/2, units = "mm")
+```

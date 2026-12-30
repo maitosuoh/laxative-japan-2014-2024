@@ -1,0 +1,920 @@
+---
+title: "Laxative"
+output: html_document
+date: "2026-04-17"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+library(tidyverse)
+library(rvest)
+library(readxl)
+library(openxlsx)
+
+library(stringi)
+
+library(rnaturalearth)
+
+library(viridis)
+
+library(fpp3)
+library(ggh4x)
+
+library(ggtext)
+#library(scales)
+
+library(patchwork)
+library(sf)
+
+
+library(ggrepel)
+
+library(broom)
+library(rstatix)
+
+#library(gplots)
+library(cowplot)
+
+library(RColorBrewer)
+
+
+#library(pheatmap)
+#library(circlize)
+#library(ComplexHeatmap)
+
+library(mapdata)
+library(maps)
+
+#library(ggplotify)
+```
+
+```{r}
+#https://www.mhlw.go.jp/toukei/itiran/roudou/chingin/kouzou/z2023/index.html
+```
+
+
+```{r}
+# make df folder
+
+dir.create("../df/lax/analysis", showWarnings = TRUE, recursive = FALSE, mode = "0777")
+```
+
+
+# read files
+
+```{r}
+files_drug <- list.files("../df/lax/format", pattern = "lax") %>% str_remove("\\.RDS")
+
+files_drug
+```
+
+```{r}
+path_drug <- paste0("../df/lax/format/", files_drug, ".RDS")
+
+path_drug
+```
+
+```{r}
+for (i in 1:length(path_drug)){
+  assign(files_drug[i], readRDS(path_drug[i]))
+}
+```
+
+```{r}
+df_lax_prf <- df_lax_prf %>%
+  mutate(VALUE_ori = VALUE) %>%
+  mutate(VALUE = replace_na(VALUE, 0)) %>%
+  ungroup()
+```
+
+```{r}
+df_lax_prf <- df_lax_prf %>%
+  rename(YEAR = "YEAR_str") %>%
+  mutate(DRUG_en = DRUG_en2)
+```
+
+
+```{r}
+df_lax_prf %>%
+  filter(str_detect(DRUG_name, "スインプロイク"))
+```
+
+
+
+```{r}
+df_pop_prf <- readRDS("../rds/pop/prf/df_pop_prf.RDS")
+```
+
+```{r}
+df_age_2024 <- readRDS("../rds/age/df_age_2024.RDS")
+```
+
+# analysis
+
+```{r}
+df_lax_prf %>%
+  count(DRUG_en, UNIT, DOSE, PCNT)
+```
+
+```{r}
+df_lax_prf %>%
+  filter(DRUG_en == "DRUG_en" & UNIT == "g") %>% count()
+```
+
+```{r}
+df_lax_prf %>%
+  filter(DRUG_en == "Sennoside" & !is.na(PCNT)) %>% count(DRUG_name)
+```
+
+```{r}
+df_lax_prf %>%
+  filter(DRUG_en == "Sennoside" & is.na(PCNT)) %>% count(DRUG_name)
+```
+
+```{r}
+df_lax_prf %>%
+  filter(DRUG_en == "Sodium picosulfate" & !is.na(PCNT)) %>% count(DRUG_name) %>% View()
+```
+
+# format DOSE
+
+```{r}
+df_lax_prf <- df_lax_prf %>%
+  mutate(UNIT = case_when(UNIT_ndb == "包" & str_detect(DRUG_en, "Lactulose") ~ "pack",
+                          .default = UNIT))
+```
+
+```{r}
+df_lax_prf <- df_lax_prf %>%
+  mutate(PCNT = as.numeric(PCNT)) %>%
+  mutate(PCNT = case_when(str_detect(DRUG_en, "Lactulose") & is.na(PCNT) ~ 100,
+                          .default = PCNT))
+```
+
+
+```{r}
+df_lax_prf_g <- df_lax_prf %>%
+  filter(!is.na(DRUG_en)) %>%
+  mutate(PCNT = as.numeric(PCNT)) %>%
+  mutate(DOSE_g = case_when(
+    DRUG_en == "Magnesium oxide" & UNIT =="g" & DOSE == 1 ~ 1*PCNT/100,
+    DRUG_en == "Magnesium oxide" & UNIT =="g" & DOSE == 10 ~ 1,
+    DRUG_en == "Sennoside" & PCNT == 8 ~ DOSE * PCNT/100,
+    DRUG_en == "Sodium picosulfate" & PCNT == 1 ~ 1/100,
+    DRUG_en == "Sodium picosulfate" & PCNT == 0.75 ~ 7.5/1000,
+    str_detect(DRUG_en, "Lactulose") & UNIT == "pack" ~ DOSE * PCNT/100,
+    str_detect(DRUG_en, "Lactulose") & UNIT %in% c("g", "mL") ~ DOSE * PCNT/100,
+    UNIT == "mg" ~ DOSE/10^3,
+    UNIT == "μg" ~ DOSE/10^6,
+    .default = DOSE
+    ))
+```
+
+```{r}
+df_lax_prf_g %>%
+  group_by(DRUG_en, YEAR, PRF, REG) %>%
+  summarise(SUM = sum(VALUE*DOSE_g)) %>%
+  filter(DRUG_en == "Magnesium oxide") %>%
+  ggplot(aes(YEAR, SUM, group = DRUG_en, colour = REG))+
+  geom_point(size = 1)+
+  geom_smooth(method = "lm", se = FALSE) +
+  scale_y_continuous(limits =c(0, NA))
+```
+
+```{r}
+df_lax_prf_g %>%
+  group_by(DRUG_en, YEAR, PRF, REG) %>%
+  summarise(SUM = sum(VALUE*DOSE_g)) %>%
+  filter(DRUG_en == "Sodium picosulfate") %>%
+  ggplot(aes(YEAR, SUM, group = DRUG_en, colour = REG))+
+  geom_point(size = 1)+
+  geom_smooth(method = "lm", se = FALSE) +
+  scale_y_continuous(limits =c(0, NA))
+```
+
+
+```{r}
+df_lax_prf_2024 <- df_lax_prf_g %>%
+  group_by(DRUG_en, YEAR, DAY, PRF, PRF_jp,  iso_3166_2, REG) %>%
+  summarise(SUM = sum(VALUE*DOSE_g)) %>%
+  mutate(ID = paste0(iso_3166_2, "_", YEAR)) %>%
+    left_join(df_pop_prf %>%
+                mutate(ID = paste0(iso_3166_2, "_", YEAR)) %>%
+                select(ID, ALL_total) %>%
+                rename(POP = "ALL_total"),
+              by = join_by(ID)) %>%
+  mutate(DDD = SUM/(POP * DAY)) %>%
+  filter(YEAR =="2024")
+```
+
+```{r}
+lax_drug_en <- df_lax_prf %>% distinct(DRUG_en) %>% 
+  filter(!is.na(DRUG_en)) %>% 
+  arrange(DRUG_en) %>%
+  pull(DRUG_en) %>% as.character()
+
+lax_drug_en
+```
+# df_pop_prf 2023
+
+```{r}
+# female/male proportion
+
+df_pop_sex <- df_pop_prf %>%
+  filter(YEAR == "2024" & PRF_jp != "total") %>%
+  mutate(F_M_ratio = ALL_f/ALL_m * 100) %>%
+  select(PRF_jp, iso_3166_2, PRF_en, F_M_ratio) %>%
+  rename(PRF = "PRF_en")
+
+df_pop_sex
+```
+
+```{r}
+#aged
+
+df_age_2024 <- readRDS("../rds/age/df_age_2024.RDS")
+```
+
+```{r}
+#df_stats <- df_pop_sex %>%
+#  left_join(df_age_2024 %>% select(PRF_jp, PCT_65_2024, PCT_75_2024),
+#            by = join_by(PRF_jp))
+```
+
+
+```{r}
+df_lax_prf_2024 <- df_lax_prf_2024 %>%
+ left_join(df_age_2024 %>% select(PRF_jp, PCT_65_2024, PCT_75_2024),
+            by = join_by(PRF_jp))
+```
+
+
+```{r}
+df_lax_prf_2024 %>%
+  group_by(DRUG_en) %>%
+  summarise(MAX = max(DDD))
+```
+
+
+```{r}
+df_y_scale <- tibble(DRUG_en = lax_drug_en,
+                     TRANS = c(1, 10^3, 10^3, 1, 1, 10^6, 10^3, 10^6, 10^3, 1),
+                     YSUP = c("", "m", "m", "", "", "μ", "m", "μ", "m", ""),
+                     YMAX = c(60, 750, 80, 20, 20,  250, 2, 150, 50, 75),
+                     YBRK = c(20, 250, 20, 5, 5, 50, 0.5, 50, 10, 25)
+                     )
+```
+
+
+```{r}
+df_fit_nest <- df_lax_prf_2024  %>%
+  left_join(df_y_scale, by = join_by(DRUG_en)) %>%
+  mutate(DDD = DDD * TRANS) %>%
+  nest(data = -DRUG_en) %>%
+  mutate(
+    fit = purrr::map(data, ~ lm(DDD ~ PCT_65_2024, data = .x)),
+    tidied = purrr::map(fit, tidy),
+    glanced = purrr::map(fit, glance),
+    augmented = purrr::map(fit, augment)
+  ) 
+```
+
+
+```{r}
+df_fit_nest %>%
+  unnest(tidied) %>%
+  mutate(sig = case_when(p.value < 0.05 ~ 1,
+                         .default = 0)) 
+```
+
+```{r}
+df_fit_nest %>%
+  unnest(glanced) %>%
+  mutate(sig = case_when(p.value < 0.05 ~ 1,
+                         .default = 0)) 
+```
+
+
+```{r}
+label_lm <- df_fit_nest %>%
+  unnest(glanced) %>%
+  mutate(label_p = case_when(p.value < 0.001 ~ "< 0.001",
+                             .default = paste0("= ", formatC(p.value, digits = 2, format = "fg", flag = "#" )))) %>%
+  mutate(label_adj_r = case_when(adj.r.squared > 0.2 ~ round(adj.r.squared, digits = 2) %>%
+                                   as.character(),
+                                 .default = NA)) %>%
+  mutate(label_adj_r = case_when(str_length(label_adj_r) ==3 ~ paste0(label_adj_r, "0"),
+                                 .default = label_adj_r)) 
+
+label_lm 
+```
+
+```{r}
+label_beta <- df_fit_nest %>%
+  unnest(tidied) %>%
+  filter(str_detect(term, "PCT")) %>%
+  mutate(ci_low = estimate + std.error * qnorm(0.025),
+         ci_up = estimate + std.error * qnorm(1-0.025)) %>%
+  mutate(ci_low_label = round(ci_low, digits = 2),
+         ci_up_label = round(ci_up, digits = 2)) %>%
+  mutate(lm_label = round(estimate, digits = 2)) %>%
+  mutate(lm_label = paste0(lm_label, " [",
+                           ci_low_label, ", ",
+                           ci_up_label, "]"))
+```
+
+```{r}
+label_lm <- label_lm %>%
+  left_join(label_beta %>% select(DRUG_en, lm_label),
+            by = join_by(DRUG_en)) %>%
+  mutate(label = paste0("β<sub>1</sub> = ", lm_label, "<br>",
+                        "*p* ", label_p, "<br>",
+                        "*R*<sup>2</sup><sub>adj</sub> = ", label_adj_r)) %>%
+  mutate(label = case_when(is.na(label_p) | is.na(label_adj_r) ~ NA,
+                           .default = label))
+```
+
+
+
+```{r}
+label_lm <- label_lm %>%
+  left_join(df_y_scale, by = join_by(DRUG_en)) %>%
+  mutate(y = YMAX) %>%
+  mutate(x = 20,
+         hjust = 0,
+         vjust = 1) 
+```
+
+
+```{r}
+label_lm <- label_lm %>%
+  mutate(y = case_when(DRUG_en == "Lubiprostone" ~ 0,
+                       .default = y)) %>%
+  mutate(vjust = case_when(DRUG_en == "Lubiprostone" ~ 0,
+                       .default = vjust))
+```
+
+
+```{r}
+df_fit_augment <- df_fit_nest %>%
+  unnest(augmented) 
+  
+#  mutate(sig = case_when(p.value < 0.05 ~ 1,
+#                         .default = 0)) 
+```
+
+# correlation
+
+```{r}
+df_cor_nest <- df_lax_prf_2024  %>%
+  left_join(df_y_scale, by = join_by(DRUG_en)) %>%
+  mutate(DDD = DDD*TRANS) %>%
+  nest(data = -DRUG_en) %>%
+  mutate(
+    fit = purrr::map(data, ~ cor.test(.x$DDD, .x$PCT_65_2024)),
+    tidied = purrr::map(fit, broom::tidy)
+  #  glanced = purrr::map(fit, glance),
+  #  augmented = purrr::map(fit, augment)
+  ) 
+```
+
+```{r}
+df_cor_nest %>% unnest(tidied)
+```
+
+```{r}
+df_lax_prf_2024  %>%
+  left_join(df_y_scale, by = join_by(DRUG_en)) %>%
+  mutate(DDD = DDD*TRANS) %>%
+  group_by(DRUG_en) %>%
+  cor_test(DDD, PCT_65_2024)
+```
+
+
+
+```{r}
+format_estimate <- function(x){
+  if (abs(x) < 0.1){
+    x <- round(x, digits = 3) %>%
+      format( nsmall = 3) %>%
+      str_remove_all("\\s")
+  }
+  else{
+    x <- round(x, digits = 2) %>%
+      format(nsmall = 2) %>%
+      str_remove_all( "\\s")
+  }
+}
+```
+
+
+```{r}
+label_cor <- df_cor_nest %>% unnest(tidied) %>%
+  mutate(across(c(estimate, starts_with("conf")), ~ format_estimate(.x))) %>%
+    mutate(p_label = case_when(p.value < 0.001 ~ "< 0.001",
+                             .default = paste0("= ", formatC(p.value, digits = 2, format = "fg", flag = "#" )))) 
+  
+
+label_cor
+```
+
+
+```{r}
+label_cor <- label_cor %>%
+  mutate(estimate = str_replace(estimate, "-", "−")) %>%
+  mutate(label = paste0("*r* = ", estimate, " [", conf.low, ", ", conf.high, "]<br>",
+                        "*p* ", p_label))
+```
+
+```{r}
+label_cor  <- label_cor  %>%
+  left_join(df_y_scale, by = join_by(DRUG_en)) %>%
+  mutate(x = 20) %>%
+  mutate(y = YMAX) %>%
+  
+  
+  mutate(
+         hjust = 0,
+         vjust = 1) 
+```
+
+
+```{r}
+label_cor  <- label_cor  %>%
+  
+  mutate(x = case_when(DRUG_en %in% c("Magnesium oxide",
+                                      "Lactulose (conventional)",
+                                      "Lubiprostone") ~ 30,
+                       .default = x)) %>%
+  
+  mutate(y = case_when(DRUG_en %in% c("Magnesium oxide",
+                                   # "Lactulose",
+                                    "Lubiprostone",
+                                    "Naldemedine tosilate"
+                                  #  "Elobixibat",
+                                  #  "Macrogol"
+                                  )~ 0,
+                       DRUG_en  %in% c("Lactulose (conventional)") ~ 20,
+                       DRUG_en  %in% c("Lactulose (new)") ~ 18,
+                       .default = y)) %>%
+  mutate(vjust = case_when(DRUG_en %in% c("Magnesium oxide",
+                                  #  "Lactulose",
+                                    "Lubiprostone",
+                                    "Naldemedine tosilate"
+                                  #  "Elobixibat",
+                                  #  "Macrogol"
+                                  )~ 0,
+                       .default = vjust))
+```
+
+```{r}
+label_cor2 <- label_cor %>%
+  mutate(label2 = case_when(DRUG_en == "Lactulose (new)" ~ str_extract(label, "(?<=\\<br\\>).+"),
+                            .default = NA)) %>%
+  mutate(label = case_when(DRUG_en == "Lactulose (new)" ~ str_extract(label, "^.+(?=\\<br\\>)"),
+                            .default = label)) %>%
+  mutate(label = str_remove(label, "\\s\\[[^\\]]+\\]"))
+
+label_cor2
+```
+
+```{r}
+label_cor2 <- label_cor2 %>%
+  mutate(y2 = case_when(!is.na(label2) ~ 0,
+                        .default = NA)) %>%
+  mutate(vjust2 = case_when(!is.na(label2) ~ 0,
+                        .default = NA)) 
+```
+
+
+```{r}
+list_p2 <- purrr::map(lax_drug_en, function(lax){
+  
+  ymax <- df_y_scale %>%  filter(DRUG_en == lax) %>% pull(YMAX)
+  ybrk <- df_y_scale %>%  filter(DRUG_en == lax) %>% pull(YBRK)
+  ysup <- df_y_scale %>%  filter(DRUG_en == lax) %>% pull(YSUP)
+  
+  
+  df_lax_prf_2024 %>%
+    filter(DRUG_en == lax) %>%
+    left_join(df_y_scale, by = join_by(DRUG_en)) %>%
+    mutate(DDD = DDD * TRANS) %>%
+    ggplot()+
+    geom_point(aes(PCT_65_2024, DDD, fill = REG),
+               shape = 21, colour = "black",
+               alpha = 0.7,
+               size = 1) +
+    
+    geom_line(data= df_fit_augment %>% filter(DRUG_en == lax) %>%
+                mutate(.fitted = case_when(DRUG_en %in% c("Lactulose",
+                                                      "Naldemedine tosilate",
+                                                      "Macrogol") |
+                                             str_detect(DRUG_en, "Lactulose") ~ NA,
+                                           .default = .fitted)),
+                aes(PCT_65_2024, .fitted, group = DRUG_en),
+              linewidth = 0.5, colour = "#17becf", alpha = 0.8)+
+    
+    geom_richtext(data = label_cor2 %>% filter(DRUG_en == lax),
+                  aes(x = x, y = y,
+                      hjust = hjust, vjust = vjust,
+                      label = label),
+                  size = 2.8, colour = "black",
+                  fill = NA, label.color = NA,
+                  label.padding = unit(c(0, 0, 0, 0), "lines"),
+                  label.margin = unit(c(0, 0, 0, 0), "lines"),
+                inherit.aes = FALSE)+
+    
+    geom_richtext(data = label_cor2 %>% filter(DRUG_en == lax),
+                  aes(x = x, y = y2,
+                      hjust = hjust, vjust = vjust2,
+                      label = label2),
+                  size = 2.8, colour = "black",
+                  fill = NA, label.color = NA,
+                  label.padding = unit(c(0, 0, 0, 0), "lines"),
+                  label.margin = unit(c(0, 0, 0, 0), "lines"),
+                inherit.aes = FALSE)+
+    
+    
+    
+    scale_fill_manual(values = c("#1f77b4",
+                               "#bcbd22",
+                               "#e377c2",
+                               "#7f7f7f",
+                               "#ff7f0e",
+                               "#2ca02c",
+                               "#9467bd",
+                               "#d62728"))+
+    scale_x_continuous(limits = c(20, 40),
+                       breaks = seq(20, 40, 5))+
+    scale_y_continuous(limits = c(0, ymax),
+                       breaks = seq(0, ymax, ybrk))+
+    labs(title = lax,
+         x = "Prevalence of elderly (%)",
+         y = paste0("**", ysup,
+                    "g/day/10<sup>3</sup> people**"))+
+    theme_classic()+
+    theme(plot.title = element_text(size = 8, colour = "black", face = "bold", hjust = 0.5),
+          axis.title.x = element_text(size = 8, colour = "black", face = "bold"),
+          axis.title.y = element_markdown(size = 8, colour = "black", lineheight = 1.2),
+          axis.text = element_markdown(size = 8, colour = "black"),
+          axis.line = element_line(linewidth = 0.3, colour = "black"),
+          axis.ticks = element_line(linewidth = 0.3, colour = "black"),
+          legend.position = "none",
+          plot.margin = margin(0, 0, 0, 0, unit = "mm"))
+})
+```
+
+```{r}
+for (i in 1:length(list_p2)){
+  
+  if (i %in% 1:6){
+    list_p2[[i]] <- list_p2[[i]]+
+      theme(axis.text.x = element_blank())
+  }
+  
+  else {
+    list_p2[[i]] <- list_p2[[i]]
+  }
+  
+}
+```
+
+```{r}
+for (i in 1:length(list_p2)){
+  
+  if (i %in% 1:8){
+    list_p2[[i]] <- list_p2[[i]]+
+      theme(axis.title.x = element_blank() )
+  }
+  
+  else {
+    list_p2[[i]] <- list_p2[[i]]
+  }
+  
+}
+```
+
+
+```{r}
+for (i in 1:length(list_p2)){
+  print(list_p2[[i]])
+}
+```
+
+```{r}
+for (i in 1:length(list_p2)){
+  assign(paste0("p2_", i), list_p2[[i]])
+}
+```
+
+```{r}
+p2_1 <- p2_1 + 
+  labs(tag = "b")+
+  theme(plot.tag= element_text(size = 12, colour = "black", face = "bold"))
+
+```
+
+
+# map
+
+```{r}
+map_jp <- maps::map("japan", 
+                       plot = FALSE,
+                       fill = TRUE) %>%
+  st_as_sf() %>%
+  rename(PRF = "ID") %>%
+  mutate(PRF = str_to_title(PRF)) %>%
+  left_join(df_lax_prf %>% distinct(PRF, PRF_jp, REG),
+            by = join_by(PRF))
+```
+
+# create map
+
+```{r}
+list_p1 <- purrr::map(lax_drug_en, function(lax){
+  
+  
+  ymax <- df_y_scale %>% filter(DRUG_en == lax) %>% pull(YMAX) 
+  ybrk <- df_y_scale %>% filter(DRUG_en == lax) %>% pull(YBRK) 
+  
+  map_jp %>%
+    left_join(df_lax_prf_2024 %>% filter(DRUG_en == lax) %>%
+                select(PRF, DDD),
+              by= join_by(PRF)) %>%
+    
+    left_join(df_y_scale %>% select(DRUG_en, TRANS),
+              by = join_by(DRUG_en)) %>%
+    mutate(TRS = DDD * TRANS) %>%
+
+    ggplot()+
+    geom_sf(aes(fill = TRS),
+            linewidth = 0.2)+
+    
+    scale_fill_gradient2(low= "#2c7bb6", mid = "#ffffbf", high = "#d7191c" , na.value = "#d9d9d9",
+                        limits = c(0, ymax),
+                        midpoint = (0+ymax)/2,
+                        breaks = seq(0, ymax, ybrk),
+                        labels = scales::label_comma(),
+                        name = paste0("**",
+                                      df_y_scale %>% filter(DRUG_en == lax) %>% pull(YSUP),
+                                      "g/day/10<sup>3</sup> people**")) +
+     scale_x_continuous(limits = c(123, 148))+
+  scale_y_continuous(limits = c(25, 45)) +
+      guides(fill = guide_colourbar(ticks.colour = "black",
+                                ticks.linewidth = 0.2,
+                                frame.colour = "black",
+                                frame.linewidth = 0.2,
+                                title.position = "top")) +
+    
+    labs(title = lax) +
+    theme_void()+
+      theme(
+        plot.title = element_text(size = 8, colour = "black", face = "bold", hjust = 0.5),
+        legend.title = element_markdown(size = 8, colour = "black", face = "bold",
+                                        hjust = 0,
+                                        vjust = 0.5),
+        legend.text = element_text(size = 8, colour = "black"),
+        
+        legend.position = "inside",
+        legend.key.width = unit(3, "mm"),
+        legend.key.height = unit(4, "mm"),
+        legend.ticks.length = unit(1, "mm"),
+        panel.background = element_blank(),
+        legend.background = element_blank(),
+         legend.justification.inside = c(0, 1),
+        legend.position.inside = c(0, 1),
+        plot.margin = margin(0, 1, 0, 1, "mm"),
+        legend.margin = margin(0, 0, 0, 0, "mm"))
+})
+```
+
+```{r}
+for (i in 1:length(list_p1 )){
+  print(list_p1[[i]])
+}
+```
+
+```{r}
+for (i in 1:length(list_p1)){
+  assign(paste0("p1_", i), list_p1[[i]])
+}
+```
+
+```{r}
+p1_1 <- p1_1 + 
+  labs(tag = "a")+
+  theme(plot.tag = element_text(size = 12, colour = "black", face = "bold"))
+```
+
+
+
+
+# region
+
+
+```{r}
+map_jp_age <- map_jp %>%
+  left_join(df_age_2024,
+            by = join_by(PRF_jp)) 
+```
+
+
+```{r}
+#fc8d59
+#fee090
+#e0f3f8
+#91bfdb
+
+p3 <- map_jp_age %>%
+  mutate(PCT_65_2024 = as.numeric(PCT_65_2024)) %>%
+  ggplot()+
+  geom_sf(aes(fill = PCT_65_2024), linewidth = 0.2)+
+  scale_fill_gradient2(high = "#d7191c",
+                       mid =  "#ffffbf",
+                       low = "#2c7bb6",
+                    name = "Prevalence of elderly (%)",
+                    midpoint = (20+40)/2,
+                    limits = c(20, 40))+
+                 #   labels = df_map_label$label)+
+  scale_x_continuous(limits = c(124, 148))+
+  scale_y_continuous(limits = c(25, 45)) +
+      guides(fill = guide_colourbar(ticks.colour = "black",
+                                ticks.linewidth = 0.2,
+                                frame.colour = "black",
+                                frame.linewidth = 0.2,
+                                title.position = "top")) +
+ # labs(title = "Prevalence of elderly")+
+  theme_void()+
+  theme(plot.tag = element_text(size = 12, colour = "black", face = "bold"),
+        plot.title = element_text(size = 8, colour = "black", face = "bold", hjust = 0.5),
+        legend.title = element_text(size = 8, colour = "black", face = "bold"),
+        legend.text = element_text(size = 8, colour = "black"),
+       # legend.position = "inside",
+        legend.key.width = unit(3, "mm"),
+        legend.key.height = unit(4, "mm"),
+        legend.ticks.length = unit(1, "mm"),
+        legend.direction = "vertical",
+        legend.position = "right",
+       # legend.position.inside = c(0, 1),
+       # legend.justification.inside = c(0, 1),
+        plot.margin = margin(0, 1, 0, 1, unit = "mm"),
+        legend.margin = margin(0, 0, 0, 0, unit = "mm"))
+
+p3
+```
+
+```{r}
+p3_new <- p3 + theme(legend.position = "none")
+
+p3_leg <- p3 %>% get_legend() %>% wrap_elements() 
+```
+
+
+```{r}
+p2 <-  p2_1 + p2_2 + p2_3 + p2_4 +
+  p2_5 + p2_6 + p2_7 + p2_8 +
+  p2_9 + p2_10 + 
+  plot_layout(ncol = 4)  &
+  theme(plot.margin = margin(1, 1, 1, 1, "mm"))
+
+p2
+```
+
+
+
+
+```{r}
+df_reg_label <- df_lax_prf %>% arrange(REG) %>% distinct(REG)
+
+
+df_reg_label <- df_reg_label %>%
+  mutate(REG = str_replace(REG, "Kyusyu\nOkinawa", "Kyushu")) %>%
+  bind_rows(tibble(REG = "Okinawa")) %>%
+  bind_cols(tibble(x = c(137.5, 
+                         144.5,
+                         143,
+                         136,
+                         136.5,
+                         132,
+                         134.5,
+                         126,
+                         132))) %>%
+  bind_cols(tibble(y = c(44,
+                         39,
+                         36,
+                         38.5,
+                         33,
+                         37,
+                         32,
+                         32,
+                         27)))
+```
+
+
+```{r}
+#p2_2 <-
+p_reg <- map_jp %>%
+  ggplot()+
+  geom_sf(aes(fill = REG), linewidth = 0.2, alpha = 0.7) +
+  scale_fill_manual(values = c("#1f77b4",
+                               "#bcbd22",
+                               "#e377c2",
+                               "#7f7f7f",
+                               "#ff7f0e",
+                               "#2ca02c",
+                               "#9467bd",
+                               "#d62728"),
+                    name = "Region")+
+     scale_x_continuous(limits = c(123, 148))+
+  scale_y_continuous(limits = c(25, 45)) +
+ guides(fill =guide_legend(ncol = 2,
+                           #byrow = TRUE,
+                           override.aes = list(alpha = 1, size = 2.8, colour = "black",
+                                                 linewidth = 0.1)))+
+  labs(title = "Region")+
+  theme_void()+
+  theme(
+        plot.title = element_text(size = 8, colour = "black", face = "bold", hjust = 0.5),
+        legend.title = element_blank(),
+        legend.text = element_text(size = 8, colour = "black"),
+        legend.position = "right",
+        legend.direction="vertical",
+        legend.position.inside = c(0.5, 0),
+        legend.justification.inside = c(0.5, 0),
+        legend.justification = "left",
+        plot.margin = margin(0, 1, 0, 1, unit = "mm"),
+       legend.margin = margin(0, 0, 0, 0, unit = "mm"))
+
+p_reg
+```
+
+```{r}
+p_reg_leg <- p_reg %>% get_legend() %>% wrap_elements()
+
+p_reg_new <- p_reg + theme(legend.position = "none")
+```
+
+
+
+```{r}
+class(p2)
+```
+
+
+```{r}
+p12 <- p1_1 + p1_2 + p1_3 + p1_4 +
+  p1_5 + p1_6 + p1_7 + p1_8 +
+  p1_9 + p1_10 + p_reg_new + p_reg_leg +
+  patchwork::free(p2) +
+  plot_layout(design = "
+              ABCD
+              ABCD
+              ABCD
+              ABCD
+              ABCD
+              EFGH
+              EFGH
+              EFGH
+              EFGH
+              EFGH
+              IJKL
+              IJKL
+              IJKL
+              IJKL
+              IJKL
+              MMMM
+              MMMM
+              MMMM
+              MMMM
+              MMMM
+              MMMM
+              MMMM
+              MMMM
+              MMMM
+              MMMM
+              MMMM
+              MMMM")
+
+
+```
+
+```{r}
+p123 <- p12 +
+  inset_element(
+  p3,
+  left = 1/2,
+  bottom = 1/50,
+  right = 1,
+  top = 0.35,
+  align_to = "full")
+
+p123
+```
+
+
+```{r}
+ggsave("../figure/FigS14.svg", p123, width = 174, height= 234, units = "mm")
+```

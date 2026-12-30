@@ -1,0 +1,47 @@
+---
+title: "Untitled"
+output: html_document
+date: "2024-10-16"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+library(tidyverse)
+```
+
+```{r}
+# create directories
+
+dir.create("../pdf", showWarnings = TRUE, recursive = FALSE, mode = "0777")
+
+dir.create("../pdf/age", showWarnings = TRUE, recursive = FALSE, mode = "0777")
+```
+
+```{r}
+# files for dem (table 1, age, sex)
+
+# https://www8.cao.go.jp/kourei/whitepaper/w-2025/zenbun/pdf/1s1s_04.pdf
+
+
+url_age <- c("https://www8.cao.go.jp/kourei/whitepaper/w-2025/zenbun/pdf/1s1s_04.pdf")
+
+# url_age <- c("https://www8.cao.go.jp/kourei/whitepaper/w-2024/zenbun/pdf/1s1s_04.pdf")
+
+```
+
+```{r}
+file_age <- url_age %>% str_extract("(?<=\\/)[^\\/]+$")
+
+path_age <- paste0("../pdf/age/", file_age)
+```
+
+```{r}
+for (i in 1:length(url_age)){
+  download.file(url_age[i], path_age[i], mode = "wb")
+  print(paste(file_age[i], "downloaded"))
+}
+```
+

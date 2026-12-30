@@ -1,0 +1,53 @@
+---
+title: "Drug"
+output: html_document
+date: "2026-04-17"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+library(tidyverse)
+library(rvest)
+library(readxl)
+```
+
+```{r}
+# create directories
+
+dir.create("../xlsx", showWarnings = TRUE, recursive = FALSE, mode = "0777")
+
+dir.create("../xlsx/currency", showWarnings = TRUE, recursive = FALSE, mode = "0777")
+
+dir.create("../rds/currency", showWarnings = TRUE, recursive = FALSE, mode = "0777")
+```
+
+```{r}
+# https://fred.stlouisfed.org/series/AEXJPUS
+# manually download xlsx and place to the above path
+# "../xlsx/currency/AEXJPUS.xlsx"
+
+path_jpy <- list.files("../xlsx/currency",
+                       full.names = TRUE)
+path_jpy
+```
+
+
+```{r}
+df_jpy <- read_excel(path_jpy,
+                     sheet = 2)
+```
+
+```{r}
+df_jpy <- df_jpy %>%
+  rename(YMD = observation_date) %>%
+  mutate(YMD = as_date(YMD)) %>%
+  mutate(YEAR = year(YMD))
+```
+
+```{r}
+saveRDS(df_jpy, "../rds/currency/df_jpy.RDS")
+```
+

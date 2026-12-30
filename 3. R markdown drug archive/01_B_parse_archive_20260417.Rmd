@@ -1,0 +1,182 @@
+---
+title: "Drug"
+output: html_document
+date: "2026-04-17"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+library(tidyverse)
+library(rvest)
+library(readxl)
+library(stringi)
+```
+
+```{r}
+# create directories
+
+dir.create("../rds/drug", showWarnings = TRUE, recursive = FALSE, mode = "0777")
+
+dir.create("../rds/drug/archive", showWarnings = TRUE, recursive = FALSE, mode = "0777")
+```
+
+```{r}
+file_xlsx <- list.files("../xlsx/drug/archive")
+
+path_xlsx <- list.files("../xlsx/drug/archive",
+                        full.names = TRUE)
+```
+
+```{r}
+# df_drug <- readRDS("../rds/drug/df_drug")
+```
+
+
+# parse year
+
+```{r}
+pad_digit <- function(num){
+  
+  if (str_length(num) == 1){
+    return(paste0("0", num))
+  }
+  
+  else {
+    return(num)
+  }
+} 
+```
+
+
+```{r}
+convert_year <- function(x){
+  if (str_detect(x, "^平成")){
+    y <- x %>% str_remove("^平成") %>% as.numeric()
+    y <- y + 1988
+    return(as.character(y))
+  }
+  
+  else if (str_detect(x, "^令和元")){
+    return("2019")
+  }
+  
+  else if (str_detect(x, "^令和")){
+    y <- x %>% str_remove("^令和") %>% as.numeric()
+    y <- y + 2018
+    return(as.character(y))
+  }
+  
+  else{
+    return(x)
+  }
+}
+```
+
+
+
+```{r}
+# convret to YMD format
+
+parse_ymd <- function(text){
+  
+  year <- text %>% str_extract("^.+(?=年)") %>%
+    convert_year()
+  
+  month <- text %>% str_extract("(?<=年).+(?=月)") %>%
+    stri_trans_general("Fullwidth-Halfwidth") %>%
+    str_pad(width = 2, side = "left", pad = "0")
+  
+  day <- text %>% str_extract("(?<=月).+(?=日)") %>%
+    stri_trans_general("Fullwidth-Halfwidth") %>%
+    str_pad(width = 2, side = "left", pad = "0")
+  
+  y_m_d <- paste0(year, "-", month, "-", day) 
+  
+  return(y_m_d)
+  
+}
+
+parse_ymd <- Vectorize(parse_ymd)
+```
+
+```{r}
+convert_fy <- function(x){
+  
+  if (quarter(x) == 1){
+    return(year(x) -1)
+  }
+  
+  else{
+    return(year(x))
+  }
+}
+
+convert_fy <- Vectorize(convert_fy)
+```
+
+
+```{r}
+parse_ymd("平成25年4月15日") %>% as_date()
+```
+
+```{r}
+as_date("2013-04-15") %>% class()
+```
+
+
+```{r}
+list_drug_year <- purrr::map(file_xlsx, function(file){
+  
+  path <- paste0("../xlsx/drug/archive/", file)
+  
+  df_file <- tibble(FILE = file) %>%
+    mutate(FILE_sep = FILE) %>%
+    mutate(FILE_sep = str_replace_all(FILE_sep,
+                                "[_-](?=[平令])", "*"))%>%
+    separate_wider_delim(cols = FILE_sep,
+                       delim = "*",
+                       names = c("EXCEL", "YMD_str_jp", "YMD_end_jp"),
+                       cols_remove = TRUE) %>%
+    
+    mutate(YMD_str = parse_ymd(YMD_str_jp) %>% as_date(),
+           YMD_end = parse_ymd(YMD_end_jp) %>% as_date())   %>%
+    
+    mutate(FY_str = convert_fy(YMD_str),
+           FY_end = convert_fy(YMD_end))
+
+  df <- read_excel(path, col_types = "text")
+  
+  colnames(df)[1:3] <- c("COST_code", "ING", "DRUG_name")
+  
+  df <- df %>%
+    select(COST_code, ING, DRUG_name) %>%
+    mutate(FILE = file) %>%
+    left_join(df_file,
+              by = join_by(FILE))
+
+}) 
+```
+
+```{r}
+df_drug_year <- list_drug_year %>%
+  list_rbind()
+```
+
+
+```{r}
+# these are mismatch of covered period (#1 and 2) or type in the website (#3)
+
+df_drug_year %>%
+  filter(FY_str != FY_end) %>%
+  distinct(YMD_str, YMD_end, FILE, FY_str, FY_end)
+
+# zero
+```
+
+```{r}
+saveRDS(df_drug_year, "../rds/drug/archive/df_drug_archive.RDS")
+```
+

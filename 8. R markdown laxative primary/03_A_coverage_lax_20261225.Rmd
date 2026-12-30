@@ -1,0 +1,1116 @@
+---
+title: "Laxative"
+output: html_document
+date: "2026-04-17"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+library(tidyverse)
+library(readxl)
+library(openxlsx)
+library(ggh4x)
+
+library(cowplot)
+library(patchwork)
+```
+
+
+```{r}
+files_drug <- list.files("../df/lax/format", pattern = "lax") %>% str_remove("\\.RDS")
+
+files_drug
+```
+
+```{r}
+path_drug <- paste0("../df/lax/format/", files_drug, ".RDS")
+
+path_drug
+```
+
+```{r}
+for (i in 1:length(path_drug)){
+  assign(files_drug[i], readRDS(path_drug[i]))
+}
+```
+
+```{r}
+df_drug_ann <- readRDS("../rds/drug/annual/df_drug_annual.RDS")
+
+df_drug_arc <- readRDS("../rds/drug/archive/df_drug_archive.RDS")
+```
+
+```{r}
+df_master <- readRDS("../rds/master/df_master.RDS")
+```
+
+```{r}
+df_lax_dem %>%
+  filter(DRUG_en2 == "Lactulose (new)") %>%
+  count(YEAR_str, DRUG_name, COST_code, DRUG_code)
+```
+```{r}
+df_lax_dem <- df_lax_dem %>%
+  mutate(DRUG_code = case_when(DRUG_code == "622741700" ~ "622654601",
+                               .default = DRUG_code))
+```
+
+
+```{r}
+df_drug_arc %>%
+  filter(!FY_str == FY_end) %>%
+  distinct(FILE, FY_str, FY_end)
+```
+
+```{r}
+# assign fiscal year
+# manually fix above
+
+ df_drug_arc <- df_drug_arc %>%
+  mutate(FY= case_when(FILE == "tp20170317-01_5_平成29年3月17日_平成29年5月23日.xls" ~ 2017,
+                       FILE == "tp20190315-01_05_平成31年3月15日_平成31年4月2日.xls" ~ 2018,
+                       FILE == "tp20240815-01_05_令和6年8月15日_令和5年9月30日.xlsx" ~ 2024,
+                       .default = FY_str
+                       ))
+```
+
+
+```{r}
+levels_lax_ing <- df_lax_dem %>%
+  distinct(ING) %>%
+  pull(ING)
+
+levels_lax_ing
+```
+
+```{r}
+df_arc_lax <- df_drug_arc %>%
+  distinct(COST_code, ING, DRUG_name, FY, .keep_all = TRUE) %>%
+  filter(ING %in% levels_lax_ing) %>%
+  rename(YEAR = "FY")
+```
+
+```{r}
+df_arc_lax %>%
+  group_by(YEAR, COST_code) %>%
+  filter(n()>1)
+```
+
+
+```{r}
+df_arc_lax
+```
+
+
+```{r}
+df_arc_lax <- df_arc_lax %>%
+  left_join(df_lax_dem %>% ungroup() %>% distinct(ING, DRUG_en),
+            by = join_by(ING))
+```
+
+
+```{r}
+df_arc_lax <- df_arc_lax %>%
+  mutate(DRUG_en2 = case_when( str_detect(DRUG_name, "ラグノスＮＦ") ~ "Lactulose (new)",
+                               !str_detect(DRUG_name, "ラグノスＮＦ") & DRUG_en == "Lactulose" ~ "Lactulose (conventional)",
+                               .default = DRUG_en
+                               ))
+```
+
+
+```{r}
+levels_lax_en <- df_lax_dem %>% distinct(DRUG_en2) %>% arrange(DRUG_en2) %>% pull(DRUG_en2) %>% as.character()
+
+levels_lax_en 
+```
+
+```{r}
+df_lax_dem %>% ungroup() %>% distinct(ING, DRUG_en2)
+```
+
+
+```{r}
+df_master_lax <- df_master %>%
+  distinct(YEAR, COST_code, DRUG_code, DRUG_name, .keep_all = TRUE) %>%
+  filter(ING %in% levels_lax_ing) %>%
+  mutate(YEAR = YEAR)
+```
+
+
+```{r}
+df_master_lax <- df_master_lax %>%
+  left_join(df_lax_dem %>% ungroup() %>% distinct(ING, DRUG_en),
+            by = join_by(ING))
+```
+
+```{r}
+df_master_lax <- df_master_lax %>%
+  mutate(DRUG_en2 = case_when( str_detect(DRUG_name, "ラグノスＮＦ") ~ "Lactulose (new)",
+                               !str_detect(DRUG_name, "ラグノスＮＦ") & DRUG_en == "Lactulose" ~ "Lactulose (conventional)",
+                               .default = DRUG_en
+                               ))
+```
+
+
+```{r}
+levels_lax_en <- df_lax_dem %>% distinct(DRUG_en2) %>% arrange(DRUG_en2) %>% pull(DRUG_en2) %>% as.character()
+
+levels_lax_en 
+```
+
+```{r}
+df_master_lax <- df_master_lax%>%
+  mutate(DRUG_en2 = factor(DRUG_en2, levels = levels_lax_en))
+```
+
+
+```{r}
+
+```
+
+
+```{r}
+df_master_lax %>% dplyr::count(DRUG_en2, YEAR) %>%
+  filter(YEAR >= 2014 & YEAR <= 2024) %>%
+  ggplot(aes(YEAR, n, group = DRUG_en2))+
+  geom_line()+
+  facet_wrap2(vars(DRUG_en2),
+             scales = "free_y")+
+  scale_y_continuous(limits = c(0, NA))+
+  theme_classic()
+```
+
+```{r}
+df_master_lax %>%
+  filter(str_detect(DRUG_name,  "重カマ"))
+```
+
+
+```{r}
+df_arc_lax %>%
+  anti_join(df_master_lax,
+            by = join_by(YEAR, DRUG_name)) %>%
+  filter(as.numeric(YEAR) %in% 2014:2024)
+```
+
+
+
+```{r}
+df_drug_arc %>%
+  filter(str_detect(DRUG_name, "ラグノス|ラクツロース")) %>%
+  distinct(DRUG_name, COST_code)
+
+#ラグノスＮＦ経口ゼリー分包１２ｇ	3999001Q6029
+#ラクツロース５４．１６７％１２ｇゼリー	3999001Q6010
+```
+
+```{r}
+df_drug_arc %>%
+  filter(COST_code == "3999001Q6010") %>%
+  distinct(FY, COST_code, DRUG_name)
+```
+
+```{r}
+df_lax_dem %>%
+  filter(str_detect(DRUG_name, "ラグノスＮＦ")) %>%
+  distinct(YEAR_str, DRUG_name, COST_code)
+
+#3999001Q6029
+#ラクツロース５４．１６７％１２ｇゼリー	3999001Q6010
+
+# the code has changed for the same product
+# Seems to be the confusion between 厚生労働省薬価基準 収載医薬品コード and 個別医薬品コード (YJ コード)
+# https://med.skk-net.com/supplies/generic/products/item/LAGNF-if-2310.pdf
+```
+
+```{r}
+df_lax_dem %>%
+  filter(DRUG_en2 == "Lactulose (new)") %>%
+  distinct(YEAR_str, DRUG_name, COST_code, DRUG_code)
+```
+
+
+```{r}
+df_lax_dem <- df_lax_dem %>%
+  mutate(COST_code = case_when(COST_code == "3999001Q6010" ~ "3999001Q6029",
+                               .default = COST_code)) %>%
+   mutate(DRUG_code = case_when(DRUG_code == "3999001Q6029" ~ "622654601",
+                               .default = DRUG_code)) %>%
+  
+  mutate(DRUG_name = case_when(COST_code == "3999001Q6029" ~ "ラグノスＮＦ経口ゼリー分包１２ｇ",
+                               .default = DRUG_name)) %>%
+  mutate(DRUG_en2 = case_when(COST_code == "3999001Q6029" ~ "Lactulose (new)",
+                               .default = DRUG_en2))
+```
+
+
+
+```{r}
+df_drug_arc %>%
+  filter(str_detect(DRUG_name, "ラグノス|ラクツロース")) %>%
+  distinct(DRUG_name, COST_code)
+```
+
+```{r}
+df_drug_arc <- df_drug_arc %>%
+  mutate(COST_code = case_when(COST_code == "3999001Q6010" ~ "3999001Q6029",
+                               .default = COST_code)) %>%
+  mutate(DRUG_name = case_when(COST_code == "3999001Q6029" ~ "ラグノスＮＦ経口ゼリー分包１２ｇ",
+                               .default = DRUG_name)) 
+```
+
+```{r}
+df_master %>%
+  filter(str_detect(DRUG_name, "スインプロイク"))
+```
+
+
+```{r}
+ df_drug_arc %>%
+  filter(COST_code == "3999001Q6029") %>%
+  distinct(FY)
+```
+
+
+```{r}
+df_master_lax %>%
+  filter(str_detect(DRUG_name, "ラグノス|ラクツロース")) %>%
+  distinct(DRUG_name, COST_code, DRUG_code)
+```
+
+
+```{r}
+df_master_lax <- df_master_lax %>%
+  mutate(DRUG_code = as.character(DRUG_code)) %>%
+  mutate(COST_code = case_when(COST_code == "3999001Q6010" ~ "3999001Q6029",
+                               .default = COST_code)) %>%
+  mutate(DRUG_name = case_when(COST_code ==  "3999001Q6029" ~ "ラグノスＮＦ経口ゼリー分包１２ｇ",
+                               .default = DRUG_name)) %>%
+  
+  mutate(DRUG_code = case_when(COST_code == "3999001Q6029" ~ "622654601",
+                               .default = DRUG_code)) %>%
+  
+  mutate(DRUG_en2 = case_when(COST_code == "3999001Q6029" ~ "Lactulose (new)",
+                               .default = DRUG_en2))
+```
+
+```{r}
+df_master_lax 
+```
+
+
+```{r}
+df_master_lax %>%
+  count(YEAR, FY_str)
+```
+
+
+```{r}
+df_master_lax %>%
+  bind_rows(df_master_lax %>%
+              filter(YEAR == 2014 & FY_str == 2014) %>%
+              mutate(FY_str = 2015)) %>%
+  bind_rows(df_master_lax %>%
+              filter(YEAR == 2016 & FY_str == 2016) %>%
+              mutate(FY_str = 2017)) %>%
+  bind_rows(df_master_lax %>%
+              filter(YEAR == 2018 & FY_str == 2018) %>%
+              mutate(FY_str = 2019)) 
+```
+
+```{r}
+#df_master_lax_fill %>%
+#  filter( FY_str == 2014)
+```
+
+```{r}
+df_master_lax_fill <- df_master_lax %>%
+  group_by(DRUG_code) %>%
+  arrange(DRUG_code, FY_str) %>%
+  complete(FY_str = min(FY_str):max(FY_str)) %>%
+  fill(everything(), .direction = "down") %>%
+  ungroup()
+
+df_master_lax_fill
+```
+
+```{r}
+#df_master_lax_fill %>%
+#  select(DRUG_code, FY_str, DRUG_name, COST_code, ING, )
+```
+
+
+```{r}
+df_master_lax_fill %>%
+  filter(str_detect(DRUG_name, "マグラックス"))
+```
+
+```{r}
+df_master %>% filter(str_detect(DRUG_name, "マグラックス"))
+```
+
+```{r}
+# "inpt"        "outpt_inpr"  "outpt_outpr"
+
+list_lax_master <- purrr::map(levels_lax_en, function(lax){
+  
+  df <- df_master_lax_fill %>%
+    filter(FY_str %in% c(2014:2024)) %>%
+    filter(DRUG_en2 == lax) %>%
+    select(FY_str, DRUG_en2, COST_code, DRUG_code, DRUG_name ) %>%
+    arrange(FY_str, DRUG_code)
+
+  colnames(df) <- c("Fiscal year", "Laxative", "Cost code", "Drug code", "Drug name")
+  
+  return(df)
+  
+})
+
+```
+
+
+```{r}
+names(list_lax_master) <- levels_lax_en
+```
+
+```{r}
+options("openxlsx2.fontName" = "Arial")
+
+openxlsx2::write_xlsx(list_lax_master,
+                      file = "../table/TableS5.xlsx",
+                      widths = "auto",
+                      font_size = 10,
+                      font_name = "Arial"
+                      )
+```
+
+```{r}
+levels_sheet <- df_lax_dem %>% distinct(SHEET) %>% pull(SHEET)
+
+levels_sheet
+```
+
+
+```{r}
+df_drug_lax_map <- purrr::map(levels_sheet, function(io){
+  
+  df <- df_lax_dem %>%
+                filter(SHEET == io) %>%
+                distinct(YEAR_str, SHEET, DRUG_en2, COST_code, DRUG_code, DRUG_name, .keep_all = TRUE) %>%
+                rename(YEAR = "YEAR_str") 
+  
+  return(df)
+  
+}) %>%
+  list_rbind()
+```
+
+```{r}
+df_anti_master_code <- df_drug_lax_map %>%
+  mutate(YEAR = as.numeric(YEAR)) %>%
+  anti_join(df_master_lax_fill %>% select(FY_str, DRUG_name, DRUG_code) %>% rename(YEAR = "FY_str"),
+            by = join_by(YEAR, DRUG_code)) 
+
+df_anti_master_code
+```
+
+
+```{r}
+list_anti_xlsx <- purrr::map(levels_lax_en,
+                             function(lax){
+                               
+                              df <- df_anti_master_code %>%
+                                 filter(DRUG_en2 %in% lax) %>%
+                                select(YEAR, SHEET, DRUG_en2, COST_code, DRUG_code, DRUG_name)
+                               
+                         df <- df %>%
+                           mutate(SHEET = case_when(SHEET == "inpt" ~ "Inpatient",
+                                                    SHEET == "outpt_inpr" ~ "Outpatient (in-hospital)",
+                                                    SHEET == "outpt_outpr" ~ "Outpatient (out−of−hospital)")) %>%
+                           mutate(SHEET = factor(SHEET, levels = c("Outpatient (out−of−hospital)",
+                                                                   "Outpatient (in-hospital)",
+                                                                   "Inpatient"))) 
+                         
+                         df <- df %>%
+                           arrange(YEAR, SHEET, DRUG_code) %>%
+                           mutate(across(everything(), ~ as.character(.x) )) %>%
+                           mutate(across(everything(), ~ replace_na(.x, "") ))
+                         
+                         colnames(df) <- c("Fiscal year", "Prescription mode",
+                                           "Laxative", "COST code", "DRUG code", "Drug name")
+                         
+                        return(df)
+                        
+                             })
+```
+
+```{r}
+names(list_anti_xlsx) <- levels_lax_en
+```
+
+```{r}
+names(list_anti_xlsx) 
+```
+
+```{r}
+# which are no records
+
+lax_anti_no <- names(purrr::keep(list_anti_xlsx, ~ nrow(.x) == 0))
+
+lax_anti_no
+```
+
+```{r}
+list_anti_xlsx_discard <-  list_anti_xlsx %>%
+  discard_at(lax_anti_no)
+```
+
+
+```{r}
+options("openxlsx2.fontName" = "Arial")
+
+openxlsx2::write_xlsx(list_anti_xlsx_discard, file = "../table/TableS6.xlsx",
+                      widths = "auto",
+                      font_size = 10,
+                      font_name = "Arial"
+                      )
+```
+
+
+
+
+```{r}
+df_master_lax %>%
+  filter(str_detect(DRUG_name, "マグラックス"))
+```
+
+```{r}
+
+```
+
+
+```{r}
+#df_anti_master <- df_drug_lax_map %>%
+#  mutate(YEAR = as.numeric(YEAR)) %>%
+#  anti_join(df_master_lax_fill %>% select(YEAR, DRUG_code) %>% mutate(Y = "y"),
+#            by = join_by(YEAR, DRUG_code)) 
+
+# df_anti_master 
+```
+
+
+```{r}
+# df_anti_master %>%
+#  inner_join(df_master_lax %>% select(YEAR, DRUG_code, DRUG_name) %>%
+#               mutate(DRUG_code = as.character(DRUG_code)),
+#             by = join_by(YEAR, DRUG_code),
+##             suffix = c("_ndb", "_master")
+#             )
+
+# zero
+```
+
+
+```{r}
+df_master_lax_fill %>% filter(str_detect(DRUG_name, "選"))
+```
+
+```{r}
+df_master_lax_n <- df_master_lax_fill %>%
+  filter(FY_str %in% c(2014:2024)) %>%
+  distinct(DRUG_name, COST_code, DRUG_code, DRUG_en2, FY_str) %>%
+  count(FY_str, DRUG_en2) 
+
+df_master_lax_n 
+```
+
+
+```{r}
+df_master_lax_fill %>%
+  filter(FY_str %in% c(2014:2024)) %>%
+  distinct(DRUG_name, COST_code, DRUG_code, DRUG_en2, FY_str) %>%
+  count(FY_str, DRUG_en2) %>%
+  ggplot(aes(FY_str, n, group = DRUG_en2))+
+  geom_line(linewidth = 0.3) +
+  facet_wrap2(vars(DRUG_en2),
+              scales = "free_y")+
+  scale_y_continuous(limits = c(0, NA))+
+  theme_classic()
+```
+
+
+```{r}
+df_master_lax %>%
+  filter(DRUG_en2 == "Lactulose (new)")
+```
+
+
+```{r}
+# マクロゴール
+
+df_drug_arc %>%
+  filter(str_detect(DRUG_name, "モビコール")) %>%
+  distinct(COST_code, DRUG_name)
+```
+
+```{r}
+
+df_lax_dem %>%
+  filter(str_detect(DRUG_name, "モビコール")) %>%
+  distinct(COST_code, DRUG_name)
+```
+
+
+
+```{r}
+#df_lax_dem <- df_lax_dem %>%
+#  mutate(DRUG_name2 = str_remove(DRUG_name, "(?<=モビコール配合内用剤)　.+")) %>%
+#  mutate(DRUG_name2 = str_remove(DRUG_name2, "(?<=モビコール配合内用剤ＬＤ)　.+")) %>%
+#  mutate(DRUG_name2 = str_remove(DRUG_name2, "(?<=モビコール配合内用剤ＨＤ)　.+")) %>%
+#  mutate(DRUG_name2 = case_when(COST_code %in% c("3999001Q6029", "3999001Q6010") ~ COST_code,
+#                              .default = DRUG_name2))
+  
+```
+
+
+```{r}
+df_master_lax %>%
+  filter(DRUG_name == "ピコスルファートナトリウム内用液０．７５％「日医工」") %>%
+  count(YEAR)
+```
+
+```{r}
+df_master %>% filter(DRUG_code =="620491703")
+```
+
+
+```{r}
+df_lax_dem %>% filter(DRUG_name == "ピコスルファートナトリウム内用液０．７５％「日医工」") %>%
+  count(YEAR_str, DRUG_code, COST_code)
+```
+
+
+```{r}
+df_master_lax %>% count(YEAR)
+```
+
+```{r}
+#df_arc_lax_n <- df_arc_lax %>%
+##  mutate(CAT = "arc") %>%
+##  bind_rows(df_master_lax %>%
+#              mutate(CAT = "master")) %>%
+#  distinct(DRUG_name, COST_code, DRUG_en2, YEAR) %>%
+#  count(YEAR, DRUG_en2)
+
+#df_arc_lax_n 
+```
+
+
+```{r}
+df_arc_lax %>%
+  filter(COST_code == "2359005S1011") %>% View()
+```
+
+
+```{r}
+df_drug_lax_map %>%
+  group_by(YEAR, COST_code, SHEET) %>%
+  filter(n()>1)
+```
+
+
+```{r}
+df_master %>% filter(DRUG_code == "610433136")
+```
+
+```{r}
+df_master_lax
+```
+
+
+```{r}
+df_drug_lax_map %>%
+  mutate(YEAR = as.numeric(YEAR)) %>%
+  anti_join(df_master_lax %>% select(YEAR, DRUG_name) %>% mutate(Y = "y"),
+            by = join_by(YEAR, DRUG_name)) %>%
+  
+  filter(YEAR == 2021) %>% View()
+```
+
+```{r}
+df_drug_arc %>% filter(str_detect(DRUG_name, "マイラン") & str_detect(DRUG_name, "酸化マグネシウム")) %>%
+  distinct(FY, DRUG_name)
+```
+
+```{r}
+df_lax_dem %>% filter(str_detect(DRUG_name, "ＶＴＲＳ") & str_detect(DRUG_name, "酸化マグネシウム")) %>%
+  distinct(YEAR_str, DRUG_name, TOTAL)
+```
+
+
+```{r}
+df_master %>% filter(str_detect(DRUG_name, "酸化マグネシウム")) %>%
+  distinct(YEAR, DRUG_name)
+```
+
+
+```{r}
+df_drug_arc %>% filter(str_detect(DRUG_name, "酸化マグネシウム")) %>%
+  distinct(FY, DRUG_name)
+```
+
+
+```{r}
+df_drug_lax_n <- df_drug_lax_map %>%
+  group_by(SHEET, DRUG_en2, YEAR) %>%
+  summarise(N_all = n(),
+         N_io = sum(!is.na(SHEET)),
+         N_total = sum(!is.na(SHEET) & !is.na(TOTAL))
+         ) # %>%
+ # distinct(IO, DRUG_en2, .keep_all = TRUE)
+  
+# df_drug_lax_n %>% arrange(DRUG_en2) %>% View()
+
+df_drug_lax_n 
+```
+
+```{r}
+# df_drug_lax_n %>% arrange(DRUG_en2) %>% View()
+```
+
+
+```{r}
+df_lax_dem %>%
+  filter(DRUG_en2 == "Lactulose (new)") %>%
+  distinct(YEAR_str, SHEET) %>%
+  arrange(SHEET, YEAR_str)
+```
+
+```{r}
+df_drug_lax_n %>% distinct(DRUG_en2)
+```
+
+
+```{r}
+
+# df_drug_lax_n <- df_drug_lax_map %>%
+#  group_by(IO, DRUG_en2, FY) %>%
+#  summarise(N_all = n(),
+#         N_io = sum(!is.na(SHEET))
+          # %>%
+ # distinct(IO, DRUG_en2, .keep_all = TRUE)
+  
+#df_drug_lax_n
+```
+
+```{r}
+df_lax_dem %>%
+  distinct(SHEET, YEAR_str, DRUG_name, .keep_all = TRUE) %>%
+  filter(is.na(TOTAL))
+```
+
+```{r}
+df_master_lax_n
+```
+
+
+```{r}
+list_p_cov <- purrr::map(levels_sheet, function(io){
+
+df_drug_lax_n %>%
+    mutate(YEAR = as.numeric(YEAR)) %>%
+
+    filter(SHEET == io) %>%
+    pivot_longer(cols = starts_with("N_"),
+                 names_to = "N_cat",
+                 values_to = "N_val") %>%
+    
+    bind_rows(df_master_lax_n %>%
+                mutate(N_cat = "All") %>%
+                rename(N_val = "n",
+                       YEAR = "FY_str") )%>%
+
+          filter(YEAR %in% 2014:2024) %>%    
+  ggplot(aes(YEAR, N_val, group = N_cat, colour = N_cat, linetype = N_cat))+
+    geom_line(linewidth = 0.3)+
+    scale_colour_manual(values = c("#7f7f7f", "black", "black", "black"))+
+    facet_wrap2(vars(DRUG_en2),
+                scales = "free")+
+    scale_y_continuous(limits = c(0, NA))+
+    labs(title = io)+
+    theme_classic()
+    
+})
+```
+
+```{r}
+for (i in 1:length(list_p_cov )){
+
+  print(list_p_cov[[i]])
+    
+}
+
+
+# Linaclotide 販売開始 年月 日：2017 年 3 月 22 日
+# https://pins.japic.or.jp/pdf/medical_interview/IF00006968.pdf
+```
+
+```{r}
+df_drug_lax_n_long <- df_drug_lax_n %>%
+    pivot_longer(cols = starts_with("N_"),
+                 names_to = "N_cat",
+                 values_to = "N_val")  %>%
+  filter(YEAR %in% 2014:2024) 
+
+df_drug_lax_n_long
+```
+
+```{r}
+# df_drug_lax_n_long <- df_drug_lax_n_long %>%
+#  mutate(YEAR = as.numeric(YEAR)) %>%
+  
+#      bind_rows(df_master_lax_fill %>%
+#                mutate(N_cat = "All") %>%
+#                rename(N_val = "n",
+#                       YEAR = "FY_str")) 
+```
+
+```{r}
+df_master_lax_fill  %>%
+                count(DRUG_en2, FY_str) 
+```
+
+
+
+
+```{r}
+df_drug_lax_n_long %>%
+  ggplot(aes(YEAR, N_val, group = N_cat, linetype = N_cat))+
+  geom_line()+
+  facet_wrap(vars(DRUG_en2))+
+  theme_classic()
+```
+```{r}
+df_drug_lax_n_long 
+```
+
+```{r}
+df_master_lax_fill %>%
+                count(DRUG_en2, FY_str) %>%
+                mutate(N_cat = "All") %>%
+                rename(N_val = "n",
+                       YEAR = "FY_str")
+```
+
+```{r}
+df_drug_lax_n_long
+```
+
+```{r}
+df_master_lax_fill
+```
+
+
+```{r}
+list_p_cov2 <- purrr::map(levels_lax_en[1:4], function(lax){
+
+ df<- df_drug_lax_n_long %>%
+    filter(DRUG_en2 == lax) %>%
+   mutate(YEAR = as.numeric(YEAR))
+ 
+ df <- df %>%
+   rename(IO = "SHEET") %>%
+   mutate(IO = factor(IO, levels = c("outpt_outpr", "outpt_inpr", "inpt")))
+ 
+ 
+ df <- df %>%
+   filter(N_cat == "N_total") %>%
+   
+    bind_rows(df_master_lax_fill %>%
+                filter(DRUG_en2 == lax) %>%
+                distinct(DRUG_name, DRUG_code, DRUG_en2, FY_str) %>%
+                count(DRUG_en2, FY_str) %>%
+                mutate(# N_cat = "All",
+                       IO = "All") %>%
+                rename(N_val = "n",
+                       YEAR = "FY_str")) %>%
+   
+   mutate(IO = factor(IO,levels = c( "outpt_outpr", "outpt_inpr", "inpt", "All") )) %>%
+  
+   mutate(LT = if_else(IO == "All", "1", "2")) 
+ 
+ df %>% 
+    filter(YEAR %in% 2014:2024) %>%
+  ggplot(aes(YEAR, N_val, group = IO, colour = IO, linetype = LT))+
+    geom_line(linewidth = 0.3)+
+   
+#   geom_line(data = df %>% filter(N_cat == "N_all" & IO == "All"),
+#             aes(YEAR, N_val, group = N_cat),
+#             linewidth = 0.3, linetype = 3,
+#             colour = "black",
+#             inherit.aes = FALSE)+
+   
+    scale_colour_manual(values = c("black", "#9467bd", "#2ca02c", "#ff7f0e"),
+                        breaks = c("All", "outpt_outpr", "outpt_inpr", "inpt"),
+                        
+                        
+                        labels = c("All",
+                                   "Outpatient\n(out-of-hospital)",
+                                   "Outpatient\n(in-hospital)",
+                                   "Inpatient"),
+                        name = "")+
+   
+   scale_linetype_manual(values = c(3, 1))+
+   
+   scale_x_continuous(limits = c(2014, 2024),
+                      breaks = seq(2014, 2024, 5))+
+   scale_y_continuous(limits = c(0, NA))+
+  guides(linetype = "none",
+         colour = guide_legend(override.aes = list(linewidth = 0.5,
+                                                   linetype = c(3, 1, 1, 1))))+
+    labs(title = lax,
+         x = "Year",
+         y = "Product (n)")+
+    theme_classic()+
+   theme(plot.title = element_text(size = 8, colour = "black", face = "bold", hjust = 0.5),
+         axis.title = element_text(size = 8, colour = "black", face = "bold"),
+         axis.text = element_text(size = 8, colour = "black"),
+         axis.line = element_line(linewidth = 0.3, colour = "black"),
+         axis.ticks = element_line(linewidth = 0.3, colour = "black"),
+         legend.title = element_text(size = 8, colour = "black", face = "bold"),
+         legend.text = element_text(size = 8, colour = "black"),
+         legend.margin = margin(0, 0, 0, 0, "mm"),
+         legend.key.spacing.y = unit(1, "mm"),
+         plot.margin = margin(1, 1,1,1, "mm")
+         )
+    
+})
+```
+
+```{r}
+for (i in 1:length(list_p_cov2 )){
+
+  print(list_p_cov2[[i]])
+    
+}
+```
+
+```{r}
+list_p_cov2[[1]] <- list_p_cov2[[1]]+
+  scale_y_continuous(limits = c(0, 50),
+                     breaks = seq(0, 50, 10))
+
+list_p_cov2[[2]] <- list_p_cov2[[2]]+
+  scale_y_continuous(limits = c(0, 25),
+                     breaks = seq(0, 25, 5))
+
+list_p_cov2[[3]] <- list_p_cov2[[3]]+
+  scale_y_continuous(limits = c(0, 40),
+                     breaks = seq(0, 40, 10))
+
+list_p_cov2[[4]] <- list_p_cov2[[4]]+
+  scale_y_continuous(limits = c(0, 15),
+                     breaks = seq(0, 15, 5))
+
+```
+
+
+```{r}
+for (i in 1:length(list_p_cov2 )){
+
+  print(list_p_cov2[[i]])
+    
+}
+```
+
+```{r}
+saveRDS(list_p_cov2, "../plot/fig1/list_p1_a.RDS")
+```
+
+
+```{r}
+list_p_cov3 <- purrr::map(levels_lax_en[5:10], function(lax){
+
+ df<- df_drug_lax_n_long %>%
+    filter(DRUG_en2 == lax) %>%
+   mutate(YEAR = as.numeric(YEAR))
+ 
+ df <- df %>%
+   rename(IO = "SHEET") %>%
+   mutate(IO = factor(IO, levels = c("outpt_outpr", "outpt_inpr", "inpt")))
+ 
+ 
+ df <- df %>%
+   filter(N_cat == "N_total") %>%
+   
+    bind_rows(df_master_lax_fill %>%
+                filter(DRUG_en2 == lax) %>%
+                distinct(DRUG_name, DRUG_code, DRUG_en2, FY_str) %>%
+                count(DRUG_en2, FY_str) %>%
+                mutate(# N_cat = "All",
+                       IO = "All") %>%
+                rename(N_val = "n",
+                       YEAR = "FY_str")) %>%
+   
+   mutate(IO = factor(IO,levels = c( "outpt_outpr", "outpt_inpr", "inpt", "All") )) %>%
+  
+   mutate(LT = if_else(IO == "All", "1", "2")) 
+ 
+ df %>% 
+    filter(YEAR %in% 2014:2024) %>%
+  ggplot(aes(YEAR, N_val, group = IO, colour = IO, linetype = LT))+
+    geom_line(linewidth = 0.3)+
+   
+#   geom_line(data = df %>% filter(N_cat == "N_all" & IO == "All"),
+#             aes(YEAR, N_val, group = N_cat),
+#             linewidth = 0.3, linetype = 3,
+#             colour = "black",
+#             inherit.aes = FALSE)+
+   
+    scale_colour_manual(values = c("black", "#9467bd", "#2ca02c", "#ff7f0e"),
+                        breaks = c("All", "outpt_outpr", "outpt_inpr", "inpt"),
+                        
+                        
+                        labels = c("All",
+                                   "Outpatient\n(out-of-hospital)",
+                                   "Outpatient\n(in-hospital)",
+                                   "Inpatient"),
+                        name = "")+
+   
+   scale_linetype_manual(values = c(3, 1))+
+   
+   scale_x_continuous(limits = c(2014, 2024),
+                      breaks = seq(2014, 2024, 5))+
+   scale_y_continuous(limits = c(0, NA))+
+  guides(linetype = "none",
+         colour = guide_legend(override.aes = list(linewidth = 0.5,
+                                                   linetype = c(3, 1, 1, 1))))+
+    labs(title = lax,
+         x = "Year",
+         y = "Product (n)")+
+    theme_classic()+
+   theme(plot.title = element_text(size = 8, colour = "black", face = "bold", hjust = 0.5),
+         axis.title = element_text(size = 8, colour = "black", face = "bold"),
+         axis.text = element_text(size = 8, colour = "black"),
+         axis.line = element_line(linewidth = 0.3, colour = "black"),
+         axis.ticks = element_line(linewidth = 0.3, colour = "black"),
+         legend.title = element_text(size = 8, colour = "black", face = "bold"),
+         legend.text = element_text(size = 8, colour = "black"),
+         legend.margin = margin(0, 0, 0, 0, "mm"),
+         legend.key.spacing.y = unit(1, "mm"),
+         plot.margin = margin(1, 1,1,1, "mm")
+         )
+    
+})
+```
+
+
+```{r}
+for (i in 1:length(list_p_cov3 )){
+
+  print(list_p_cov3[[i]])
+    
+}
+```
+
+```{r}
+list_p_cov3[[1]] <- list_p_cov3[[1]]+
+  scale_y_continuous(limits = c(0, 1),
+                     breaks = c(0, 1))
+
+list_p_cov3[[2]] <- list_p_cov3[[2]]+
+  scale_y_continuous(limits = c(0, 2),
+                     breaks = c(0, 1, 2))
+
+list_p_cov3[[3]] <- list_p_cov3[[3]]+
+  scale_y_continuous(limits = c(0, 1),
+                     breaks = c(0, 1))
+
+list_p_cov3[[4]] <- list_p_cov3[[4]]+
+  scale_y_continuous(limits = c(0, 1),
+                     breaks = c(0, 1))
+
+list_p_cov3[[5]] <- list_p_cov3[[5]]+
+  scale_y_continuous(limits = c(0, 1),
+                     breaks = c(0, 1))
+
+list_p_cov3[[6]] <- list_p_cov3[[6]]+
+  scale_y_continuous(limits = c(0, 3),
+                     breaks = seq(0, 3, 1))
+```
+
+```{r}
+for (i in 1:length(list_p_cov3 )){
+
+  if (i %in% c(1:4)){
+    list_p_cov3[[i]] <- list_p_cov3[[i]]+
+      theme(axis.title.x = element_blank())
+  }
+  
+  else {
+        list_p_cov3[[i]] <- list_p_cov3[[i]]
+  }
+}
+```
+
+```{r}
+for (i in 1:length(list_p_cov3 )){
+
+  if (i %in% c(1, 5)){
+    list_p_cov3[[i]] <- list_p_cov3[[i]]
+    
+  }
+  
+  else {
+        list_p_cov3[[i]] <- list_p_cov3[[i]]+
+          theme(axis.title.y = element_blank())
+  }
+}
+```
+
+```{r}
+p1_leg <- list_p_cov3[[1]] %>% get_legend() %>% wrap_elements()
+
+p1_leg
+```
+
+```{r}
+for (i in 1:length(list_p_cov3 )){
+
+    list_p_cov3[[i]] <- list_p_cov3[[i]]+
+      theme(legend.position = "none")
+
+}
+```
+
+
+```{r}
+for (i in 1:length(list_p_cov3 )){
+
+  assign(paste0("p1_", i), list_p_cov3[[i]])
+    
+}
+```
+
+```{r}
+p1 <- p1_1 + p1_2 + p1_3 + p1_4 +
+  p1_5 + p1_6  + p1_leg +
+  plot_layout(design = "
+              ABCD
+              EFG#")
+
+p1
+```
+
+
+```{r}
+ggsave("../figure/FigS1.svg",
+       p1,
+      width = 175,
+      height = 235/3,
+      units = "mm")
+```
+

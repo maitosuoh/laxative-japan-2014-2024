@@ -1,0 +1,114 @@
+---
+title: "HBV NA"
+output: html_document
+date: "2025-11-30"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+library(tidyverse)
+library(readxl)
+library(openxlsx)
+
+library(archive)
+```
+
+```{r}
+dir.create("../unzip/master",
+             showWarnings = TRUE, recursive = FALSE, mode = "0777")
+```
+
+```{r}
+dir.create("../csv",
+             showWarnings = TRUE, recursive = FALSE, mode = "0777")
+
+dir.create("../csv/master",
+             showWarnings = TRUE, recursive = FALSE, mode = "0777")
+```
+
+
+```{r}
+# make folder all in rds for saving data frame
+
+#dir.create("../rds/zip/master",
+#             showWarnings = TRUE, recursive = FALSE, mode = "0777")
+
+```
+
+```{r}
+# get folder names
+
+path_zip <- list.files("../zip/master", full.names = TRUE) 
+
+path_zip
+```
+
+```{r}
+folder_zip <- list.files("../zip/master") %>% str_remove("\\.zip")
+
+folder_zip
+```
+
+
+```{r}
+# unzip
+Sys.setlocale("LC_CTYPE", "Japanese")
+
+for (i in 1:length(path_zip)){
+
+  
+  
+archive_extract(archive = path_zip[i],
+                dir = paste0("../unzip/master/", folder_zip[i]))
+  
+}
+
+Sys.setlocale("LC_CTYPE", "")
+```
+
+```{r}
+list.files(path = "../unzip/master",
+           recursive = TRUE,
+           full.names = TRUE) %>%
+  as_tibble() 
+```
+
+
+```{r}
+# get unzip path
+# output is going to be csv/master/edited_file_name.csv
+# just simply add year for simplification
+
+df_unzip <- list.files(path = "../unzip/master",
+           recursive = TRUE,
+           full.names = TRUE) %>%
+  as_tibble() %>%
+  rename(path = "value") %>%
+
+  mutate(FILE = str_extract(path, "(?<=master\\/).+")) %>%
+  mutate(FILE = str_replace_all(FILE, "\\/", "_")) %>%
+  mutate(EXDIR = paste0("../csv/master/", FILE))
+  
+  # mutate(EXDIR = case_when(TYPE == "oral" ~ paste0("../xlsx/", TYPE,"/", SHEET, "_", FOLDER, "/", UNZIP, "_", FILE),
+  #                         TYPE %in% c("inj", "ext") ~ paste0("../xlsx/", TYPE,"/", FOLDER, "/", UNZIP, "_", FILE)))
+
+
+df_unzip 
+```
+
+
+```{r}
+for (i in 1:length(df_unzip$path)){
+
+file.copy(
+  from = df_unzip$path[i],
+  to = df_unzip $EXDIR[i]
+)
+  }
+```
+
+
+# end

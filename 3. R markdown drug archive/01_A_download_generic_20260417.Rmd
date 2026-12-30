@@ -1,0 +1,164 @@
+---
+title: "Drug"
+output: html_document
+date: "2026-04-17"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+library(tidyverse)
+library(rvest)
+```
+
+```{r}
+# create directories
+
+dir.create("../xlsx/drug", showWarnings = TRUE, recursive = FALSE, mode = "0777")
+
+dir.create("../xlsx/drug/archive", showWarnings = TRUE, recursive = FALSE, mode = "0777")
+```
+
+```{r}
+# "H25"
+# "https://www.mhlw.go.jp/topics/2012/03/tp120305-01.html"
+
+#"H26-27"
+#"https://www.mhlw.go.jp/topics/2014/03/tp0305-01.html"
+
+#"H28-29"
+#"https://www.mhlw.go.jp/topics/2016/04/tp20160401-01.html"
+
+#"H30-R1"
+#"https://www.mhlw.go.jp/topics/2018/04/tp20180401-01.html"
+
+#"R2"
+#"https://www.mhlw.go.jp/topics/2019/08/tp20190819-01.html"
+
+#"R2-3"
+#"https://www.mhlw.go.jp/topics/2020/04/tp20200401-01.html"
+
+#"R3-4"
+#"https://www.mhlw.go.jp/topics/2021/04/tp20210401-01.html"
+
+#"R4-5"
+#"https://www.mhlw.go.jp/topics/2022/04/tp20220401-01.html"
+
+#"R5-6"
+#"https://www.mhlw.go.jp/topics/2023/04/tp20230401-01.html"
+
+#"R6-7"
+#"https://www.mhlw.go.jp/topics/2024/04/tp20240401-01.html"
+
+#"R7-8"
+#"https://www.mhlw.go.jp/topics/2025/04/tp20250401-01.html"
+
+# R8-9
+# https://www.mhlw.go.jp/topics/2026/04/tp20260401-01.html
+
+
+url_drug <- c("https://www.mhlw.go.jp/topics/2012/03/tp120305-01.html",
+              "https://www.mhlw.go.jp/topics/2014/03/tp0305-01.html",
+              "https://www.mhlw.go.jp/topics/2016/04/tp20160401-01.html",
+              "https://www.mhlw.go.jp/topics/2018/04/tp20180401-01.html",
+              "https://www.mhlw.go.jp/topics/2019/08/tp20190819-01.html",
+              "https://www.mhlw.go.jp/topics/2020/04/tp20200401-01.html",
+              "https://www.mhlw.go.jp/topics/2021/04/tp20210401-01.html",
+              "https://www.mhlw.go.jp/topics/2022/04/tp20220401-01.html",
+              "https://www.mhlw.go.jp/topics/2023/04/tp20230401-01.html",
+              "https://www.mhlw.go.jp/topics/2024/04/tp20240401-01.html",
+              "https://www.mhlw.go.jp/topics/2025/04/tp20250401-01.html",
+              "https://www.mhlw.go.jp/topics/2026/04/tp20260401-01.html")
+```
+
+
+```{r}
+url_drug[3] %>%
+    read_html(encoding = "Shift_JIS")  %>%
+    html_nodes('li')  %>%
+  as.character() %>%
+  as_tibble() %>% View()
+```
+
+
+
+```{r}
+df_excel <- purrr::map(url_drug, function(url){
+  
+  url %>%
+    read_html(encoding = "Shift_JIS")  %>%
+    html_nodes('li')  %>%
+    as.character() %>%
+    as_tibble() %>%
+    filter(str_detect(value, "ico-excel")) %>%
+    filter(str_detect(value, "平成|令和"))　%>%
+    mutate(URL = str_extract(value, '(?<=href\\=\\")[^\\"]+(?=\\")' )) %>%
+    mutate(YEAR = str_extract(value, "(?<=（).+(?=の期間)")) %>%
+    filter(!is.na(YEAR)) %>%
+    mutate(TOP = url)
+  
+  
+}) %>% list_rbind()
+
+df_excel
+```
+
+```{r}
+# https://www.mhlw.go.jp/topics/2012/03/xls/tp120305_130401.xls
+
+# https://www.mhlw.go.jp/topics/2014/03/xls/tp20140319-01_6.xls
+
+df_excel <- df_excel %>%
+    mutate(YEAR = str_replace(YEAR, "〜", "_")) %>%
+  mutate(YEAR = str_remove_all(YEAR, "\\s")) %>%
+  mutate(FILE = str_extract(URL, "tp[^\\.]+")) %>%
+  mutate(EXT = str_extract(URL, "\\.[^\\.]+$")) %>%
+  mutate(OUT = paste0(FILE, "_", YEAR, EXT))
+
+df_excel
+```
+
+```{r}
+df_excel <- df_excel %>%
+    mutate(YEAR_top = str_extract(TOP, "(?<=topics\\/)[:digit:]{4}")) %>%
+  mutate(IN = case_when(YEAR_top == "2012" ~ paste0("https://www.mhlw.go.jp/topics/2012/03/", URL),
+                        str_detect(URL, "^xls") ~ paste0("https://www.mhlw.go.jp/topics/2014/03/", URL),
+                        .default = paste0("https://www.mhlw.go.jp/", URL)
+                          ))
+
+df_excel
+```
+
+```{r}
+in_drug <- df_excel$IN
+
+out_drug <- df_excel$OUT
+```
+
+```{r}
+in_drug[1]
+out_drug[1]
+```
+
+
+```{r}
+#  download.file(url = in_drug[1],
+#                destfile = paste0("../xlsx/drug/year/", out_drug[1]),
+#                mode = "wb")
+```
+
+
+```{r}
+for (i in 1:length(in_drug)){
+  
+  download.file(url = in_drug[i],
+                destfile = paste0("../xlsx/drug/archive/", out_drug[i]),
+                mode = "wb")
+  
+  print(paste(out_drug[i], "completed"))
+}
+```
+
+# end of run

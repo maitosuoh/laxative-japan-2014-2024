@@ -1,0 +1,213 @@
+---
+title: "Laxative"
+output: html_document
+date: "2026-04-17"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+library(tidyverse)
+library(readxl)
+library(openxlsx)
+```
+
+
+```{r}
+# make df folder
+
+dir.create("../df/lax", showWarnings = TRUE, recursive = FALSE, mode = "0777")
+```
+
+```{r}
+dir.create("../df/lax/long", showWarnings = TRUE, recursive = FALSE, mode = "0777")
+```
+
+
+```{r}
+file_fil <- list.files("../df/lax/filter") %>% str_remove_all("\\.RDS")
+
+file_fil
+```
+
+```{r}
+path_fil <- paste0("../df/lax/filter/", file_fil, ".RDS")
+```
+
+```{r}
+path_dem <- path_fil[str_detect(path_fil, "dem")]
+
+path_dem 
+
+
+path_prf <- path_fil[str_detect(path_fil, "prf")]
+
+path_prf 
+```
+
+
+```{r}
+for (i in 1:length(file_fil)){
+  assign(file_fil[i], readRDS(path_fil[i]))
+}
+```
+
+# formatting dem
+
+```{r}
+convert_dem_long <- function(x) {
+  
+  df <- readRDS(x)
+    
+    df <- df %>%
+      pivot_longer(starts_with(c("M_", "F_")), names_to = "SEX_AGE", values_to = "VALUE") %>%
+      mutate(SEX = str_extract(SEX_AGE, "^M|^F")) %>%
+      mutate(AGE = str_remove(SEX_AGE, "M_|F_")) %>%
+      mutate(AGE = str_replace_all(AGE, "_", "–")) %>%
+      mutate(DAY = case_when(YEAR_str %in% c("2015", "2019", "2023") ~ 366,
+                             .default = 365) )
+    
+    levels_age <- df %>% distinct(AGE) %>% pull(AGE)
+    
+    df <- df %>%
+      mutate(AGE = factor(AGE, levels = levels_age)) %>%
+      mutate(SEX = case_when(SEX == "M" ~ "Male",
+                             SEX == "F" ~ "Female")) %>%
+      mutate(SEX = factor(SEX, levels = c("Male", "Female")))
+    
+    to <- x %>% 
+      str_replace("filter", "long") 
+    
+    saveRDS(df, to)
+  }
+```
+
+# formatting prf
+
+```{r}
+df_prf <- rnaturalearth::ne_states("japan") %>% 
+  as_tibble() %>%
+  select(iso_3166_2, name_ja, name_en) %>%
+  rename(PRF_jp = "name_ja",
+         PRF= "name_en") %>%
+  arrange(iso_3166_2)
+```
+
+```{r}
+df_prf <- df_prf %>%
+  mutate(PRF = str_remove(PRF, "Prefecture")) %>%
+  mutate(PRF = str_trim(PRF, side = "both")) %>%
+  mutate(PRF = str_replace_all(PRF, "Ō", "O")) %>%
+  mutate(PRF = str_replace_all(PRF, "ō", "o"))
+```
+
+```{r}
+levels_iso <- df_prf %>%
+  distinct(iso_3166_2) %>%
+  pull(iso_3166_2)
+```
+
+
+```{r}
+levels_prf <- df_prf  %>%
+  distinct(iso_3166_2, PRF) %>%
+  arrange(iso_3166_2) %>%
+  pull(PRF)
+
+levels_prf
+```
+
+```{r}
+# define region
+
+hokkaido <- c("JP-01")
+
+tohoku <- c(paste0("JP-0", as.character(2:7)))
+
+kanto <- c(paste0("JP-0", as.character(8:9)), 
+           paste0("JP-", as.character(10:14)))
+
+chubu <- c(paste0("JP-", as.character(15:24)))
+
+kansai <- c(paste0("JP-", as.character(25:30)))
+
+chugoku <- c(paste0("JP-", as.character(31:35)))
+
+shikoku <- c(paste0("JP-", as.character(36:39)))
+
+kyusyu_okinawa <- c(paste0("JP-", as.character(40:47)))
+
+```
+
+
+```{r}
+levels_reg <- c("Hokkaido",
+                "Tohoku",
+                "Kanto",
+                "Chubu",
+                "Kansai",
+                "Chugoku",
+                "Shikoku",
+                "Kyusyu\nOkinawa")
+```
+
+```{r}
+df_prf <- df_prf %>%
+  mutate(REG = case_when(iso_3166_2 %in% hokkaido ~ "Hokkaido",
+                         iso_3166_2 %in% tohoku ~ "Tohoku",
+                         iso_3166_2 %in% kanto ~ "Kanto",
+                         iso_3166_2 %in% chubu ~ "Chubu",
+                         iso_3166_2 %in% kansai ~ "Kansai",
+                         iso_3166_2 %in% chugoku ~ "Chugoku",
+                         iso_3166_2 %in% shikoku ~ "Shikoku",
+                         iso_3166_2 %in% kyusyu_okinawa ~ "Kyusyu\nOkinawa")) %>%
+  
+  mutate(iso_3166_2 = factor(iso_3166_2, levels = levels_iso)) %>%
+  mutate(REG = factor(REG, levels = levels_reg)) %>%
+  mutate(PRF = factor(PRF, levels = levels_prf))
+```
+
+
+```{r}
+convert_prf_long <- function(x) {
+  
+    df <- readRDS(x)
+    
+    df <- df %>%
+    pivot_longer(ends_with(c("都", "道", "府", "県")),
+                 names_to = "PRF", values_to = "VALUE") %>%
+    mutate(DAY = case_when(YEAR_str %in% c("2015", "2019", "2023") ~ 366,
+                             .default = 365) )
+  
+    
+    df <- df %>%
+      rename(PRF_jp = "PRF") %>%
+      left_join(df_prf,
+                by = join_by(PRF_jp))
+    
+  to <- x %>% 
+    str_replace("filter", "long")
+  
+  saveRDS(df, to)
+
+}
+```
+
+
+```{r}
+for (i in 1:length(path_dem)){
+
+convert_dem_long(path_dem[i])
+}
+```
+
+```{r}
+for (i in 1:length(path_prf)){
+
+convert_prf_long(path_prf[i])
+}
+```
+
+# end of prf conversion

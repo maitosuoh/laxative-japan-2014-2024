@@ -1,0 +1,89 @@
+---
+title: "Drug"
+output: html_document
+date: "2026-04-17"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+library(tidyverse)
+library(openxlsx)
+```
+
+```{r}
+dir.create("../df/drug",
+             showWarnings = TRUE, recursive = FALSE, mode = "0777")
+```
+
+```{r}
+rds_drug <- list.files("../rds/drug") 
+
+rds_drug
+```
+
+
+```{r}
+path_drug <- paste0("../rds/drug/", rds_drug)
+```
+
+```{r}
+#read files
+
+df_drug_name_13 <- map(path_drug[1:3], readRDS) %>% list_rbind()
+```
+
+```{r}
+df_drug_name_4 <- readRDS(path_drug[4])
+```
+
+
+```{r}
+colnames(df_drug_name_13)
+```
+
+
+```{r}
+df_drug_name_13 <- df_drug_name_13 %>%
+  select(TYPE, COST_code, ING, DRUG_name)
+```
+
+```{r}
+colnames(df_drug_name_4)
+```
+
+```{r}
+df_drug_name_4 <- df_drug_name_13 %>%
+  select(TYPE, COST_code, ING, DRUG_name)
+```
+
+
+```{r}
+colnames(df_drug_name_13)
+colnames(df_drug_name_4)
+```
+
+```{r}
+df_drug_name <- df_drug_name_13 %>%
+  bind_rows(df_drug_name_4)
+```
+
+```{r}
+df_drug_name <- df_drug_name %>%
+  distinct(COST_code, ING, DRUG_name, .keep_all = TRUE)
+```
+
+```{r}
+df_drug_name %>%
+  group_by(COST_code) %>%
+  mutate(N = n()) %>%
+  ungroup() %>%
+  count(N)
+```
+
+```{r}
+saveRDS(df_drug_name, "../df/drug/df_drug_name")
+```
+

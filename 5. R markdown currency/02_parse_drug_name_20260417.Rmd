@@ -1,0 +1,132 @@
+---
+title: "Drug"
+output: html_document
+date: "2026-04-17"
+---
+
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+library(tidyverse)
+library(openxlsx)
+
+library(readxl)
+```
+
+```{r}
+dir.create("../rds/",
+             showWarnings = TRUE, recursive = FALSE, mode = "0777")
+
+dir.create("../rds/drug",
+             showWarnings = TRUE, recursive = FALSE, mode = "0777")
+
+dir.create("../rds/drug/annual",
+             showWarnings = TRUE, recursive = FALSE, mode = "0777")
+```
+
+```{r}
+file_ex <- list.files("../xlsx/drug/ann",
+           recursive = TRUE)
+
+file_ex
+```
+
+
+```{r}
+path_ex <-  list.files("../xlsx/drug/ann",
+           recursive = TRUE,
+           full.names = TRUE)
+
+path_ex <- path_ex[str_detect(path_ex, "den|ext|inj|oral")]
+
+path_ex
+```
+
+
+```{r}
+path_ex[2] %>% str_extract("tp.+(?=_[:digit:]{4}\\.xls)")
+```
+
+
+```{r}
+# x is oral, inj, ext
+
+parse_drug <- function(x){
+  
+  file <- x %>% str_extract("tp.+_[:digit:]{4}(?=\\.xls)")
+  
+  if(str_detect(x, "_2013\\.xls")){
+    
+    df <- read_excel(x, 
+                     range = cell_cols(c("A", "N")),
+                   col_names = c("TYPE",
+                                "COST_code",
+                    "ING",
+                    "DOSE",
+                    "LOC",
+                    "X_f",
+                    "DRUG_name",
+                    "COMPANY",
+                    "GENERIC",
+                    "ORIGINAL",
+                    "ORI_w_GEN",
+                    "COST_per",
+                    "DEADLINE",
+                    "NOTE")) %>%
+      mutate(FILE= file) %>%
+    mutate(EXCEL = str_remove(FILE, "_[:digit:]{4}")) %>%
+    mutate(YEAR = str_extract(FILE, "(?<=_)[:digit:]{4}$")) %>%
+    slice(-1) %>%
+    select(!starts_with("X_"))
+    
+    return(df)
+    
+  }
+  
+  else {
+  
+  df <- read_excel(x, 
+                   
+                   range = cell_cols(c("A", "O")),
+                   col_names = c("TYPE",
+                                "COST_code",
+                    "ING",
+                    "DOSE",
+                    "LOC",
+                    "X_f",
+                    "X_g",
+                    "DRUG_name",
+                    "COMPANY",
+                    "GENERIC",
+                    "ORIGINAL",
+                    "ORI_w_GEN",
+                    "COST_per",
+                    "DEADLINE",
+                    "NOTE")) %>%
+      mutate(FILE= file) %>%
+    mutate(EXCEL = str_remove(FILE, "_[:digit:]{4}")) %>%
+    mutate(YEAR = str_extract(FILE, "(?<=_)[:digit:]{4}$")) %>%
+    slice(-1) %>%
+    select(!starts_with("X_"))
+
+    return(df)
+  }
+  }
+```
+
+
+
+```{r}
+df_drug_ann <- purrr::map(path_ex, parse_drug) %>%
+  list_rbind()
+
+df_drug_ann
+```
+
+```{r}
+saveRDS(df_drug_ann, "../rds/drug/annual/df_drug_annual.RDS")
+```
+

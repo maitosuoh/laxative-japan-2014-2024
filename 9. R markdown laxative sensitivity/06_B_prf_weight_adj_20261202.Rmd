@@ -1,0 +1,711 @@
+---
+title: "Laxative"
+output: html_document
+date: "2026-04-17"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+library(tidyverse)
+
+library(readxl)
+library(openxlsx)
+
+library(stringi)
+
+library(rnaturalearth)
+
+library(viridis)
+
+library(fpp3)
+library(ggh4x)
+
+library(ggtext)
+library(scales)
+
+library(cowplot)
+library(patchwork)
+library(sf)
+
+library(FactoMineR)
+library(ggrepel)
+library(factoextra)
+
+#library(corrplot)
+library(umap)
+
+library(rkt)
+
+library(dendextend)
+
+library(broom)
+library(mapdata)
+```
+
+
+```{r}
+# make df folder
+
+dir.create("../df/lax/analysis", showWarnings = TRUE, recursive = FALSE, mode = "0777")
+```
+
+```{r}
+# make df folder
+
+dir.create("../plot/figs5", showWarnings = TRUE, recursive = FALSE, mode = "0777")
+```
+
+# read files
+
+```{r}
+files_drug <- list.files("../df/lax/format", pattern = "lax") %>% str_remove("\\.RDS")
+
+files_drug
+```
+
+```{r}
+path_drug <- paste0("../df/lax/format/", files_drug, ".RDS")
+
+path_drug
+```
+
+```{r}
+for (i in 1:length(path_drug)){
+  assign(files_drug[i], readRDS(path_drug[i]))
+}
+```
+
+```{r}
+df_lax_prf %>%
+  count(DRUG_name)
+```
+
+```{r}
+df_lax_prf %>%
+  count(ING)
+```
+
+```{r}
+df_lax_prf %>%
+  filter(str_detect(DRUG_name, "スインプロイク"))
+```
+
+```{r}
+df_pop_prf <- readRDS("../rds/pop/prf/df_pop_prf.RDS")
+```
+
+```{r}
+list_p1_a <- readRDS("../plot/figs5/list_p5_a.RDS")
+```
+
+```{r}
+p1_a_leg <- readRDS("../plot/figs5/p1_a_leg.RDS")
+```
+
+## check overall durg
+
+
+```{r}
+df_lax_prf %>%
+  count(DRUG_en)
+```
+
+
+# analysis
+
+```{r}
+df_lax_prf %>%
+  count(DRUG_en, UNIT, DOSE, PCNT)
+```
+
+```{r}
+df_lax_prf %>%
+  filter(DRUG_en == "DRUG_en" & UNIT == "g") %>% count()
+```
+
+```{r}
+df_lax_prf %>%
+  filter(DRUG_en == "Sennoside" & !is.na(PCNT)) %>% count(DRUG_name)
+```
+
+```{r}
+df_lax_prf %>%
+  filter(DRUG_en == "Sennoside" & is.na(PCNT)) %>% count(DRUG_name)
+```
+
+```{r}
+df_lax_prf %>%
+  filter(DRUG_en == "Sodium picosulfate" & !is.na(PCNT)) %>% count(DRUG_name, UNIT_ndb, DOSE_UNIT) %>% View()
+```
+
+
+
+# clean lactlose
+
+```{r}
+df_lax_prf %>% filter(UNIT_ndb == "包") %>% count(DRUG_name, ING, DRUG_en)
+```
+
+```{r}
+df_lax_prf %>%
+  filter(!is.na(PCNT)) %>% count(PCNT, DRUG_en, DOSE_UNIT, UNIT_ndb)
+```
+
+```{r}
+df_lax_prf <- df_lax_prf %>%
+  mutate(VALUE_ori = VALUE) %>%
+  mutate(VALUE_imp = replace_na(VALUE_imp, 0)) %>%
+  mutate(VALUE = VALUE_imp) %>%
+  ungroup()
+```
+
+```{r}
+df_lax_prf %>%
+  filter(is.na(VALUE))
+```
+
+
+```{r}
+df_lax_prf <- df_lax_prf %>%
+  mutate(TOTAL = replace_na(TOTAL, 0))
+```
+
+
+```{r}
+df_lax_prf <- df_lax_prf %>%
+  rename(YEAR = "YEAR_str") %>%
+  mutate(DRUG_en = DRUG_en2)
+```
+
+
+```{r}
+df_lax_prf <- df_lax_prf %>%
+  mutate(UNIT = case_when(UNIT_ndb == "包" & str_detect(DRUG_en, "Lactulose") ~ "pack",
+                          .default = UNIT))
+```
+
+```{r}
+df_lax_prf <- df_lax_prf %>%
+  mutate(PCNT = as.numeric(PCNT)) %>%
+  mutate(PCNT = case_when(str_detect(DRUG_en, "Lactulose") & is.na(PCNT) ~ 100,
+                          .default = PCNT))
+```
+
+
+```{r}
+df_lax_prf %>%
+  filter(!is.na(PCNT)) %>% count(PCNT, DRUG_en, DOSE_UNIT, UNIT_ndb, DOSE, UNIT)
+```
+
+
+```{r}
+df_lax_dem %>% filter(DRUG_name == "ラグノスゼリー分包１６．０５ｇ　４０．４９６％") %>% View()
+```
+
+
+```{r}
+df_lax_prf %>% filter(DRUG_en == "Sodium picosulfate") %>% count(DRUG_name, UNIT_ndb, DOSE_UNIT, PCNT) %>% View()
+```
+
+
+
+# format DOSE
+
+```{r}
+df_lax_prf_g <- df_lax_prf %>%
+  filter(!is.na(DRUG_en)) %>%
+  mutate(DOSE_g = case_when(
+    DRUG_en == "Magnesium oxide" & UNIT =="g" & DOSE == 1 ~ 1*PCNT/100,
+    DRUG_en == "Magnesium oxide" & UNIT =="g" & DOSE == 10 ~ 1,
+    DRUG_en == "Sennoside" & PCNT == 8 ~ DOSE * PCNT/100,
+    DRUG_en == "Sodium picosulfate" & PCNT == 1 ~ 1/100,
+    DRUG_en == "Sodium picosulfate" & PCNT == 0.75 ~  7.5/1000,
+    str_detect(DRUG_en, "Lactulose") & UNIT == "pack" ~ DOSE * PCNT/100,
+    str_detect(DRUG_en, "Lactulose") & UNIT %in% c("g", "mL") ~ DOSE * PCNT/100,
+    UNIT == "mg" ~ DOSE/10^3,
+    UNIT == "μg" ~ DOSE/10^6,
+    .default = DOSE
+    ))
+```
+
+
+```{r}
+df_lax_prf_g %>% filter(DRUG_en =="Sodium picosulfate") %>% count(DOSE_g)
+```
+
+```{r}
+df_lax_prf_g %>% filter(is.na(DOSE_g)) %>% count(DRUG_name)
+```
+
+
+```{r}
+df_lax_prf_g %>%
+  group_by(DRUG_en, YEAR, PRF, REG) %>%
+  summarise(SUM = sum(VALUE*DOSE_g)) %>%
+  filter(DRUG_en == "Magnesium oxide") %>%
+  ggplot(aes(YEAR, SUM, group = DRUG_en, colour = REG))+
+  geom_point(size = 1)+
+  geom_smooth(method = "lm", se = FALSE) +
+  scale_y_continuous(limits =c(0, NA))
+```
+
+
+# check MgO
+
+```{r}
+lax_drug_en <- df_lax_prf_g %>%
+  arrange(DRUG_en) %>% distinct(DRUG_en) %>% pull(DRUG_en) %>% as.character()
+  
+lax_drug_en 
+```
+
+# check sodium picosulfate
+
+
+
+```{r}
+df_lax_prf_g %>% 
+  distinct(DRUG_name, YEAR, SHEET, .keep_all = TRUE) %>%
+  group_by(DRUG_en) %>%
+  summarise(SUM = sum(TOTAL*DOSE_g))
+```
+
+```{r}
+df_lax_prf_g %>% 
+  group_by(DRUG_en) %>%
+  summarise(SUM = sum(VALUE*DOSE_g))
+```
+
+
+
+```{r}
+df_lax_prf_g %>%
+  filter(YEAR == "2023") %>%
+  distinct(DRUG_name, SHEET, YEAR, .keep_all = TRUE) %>%
+  group_by(DRUG_en) %>%
+  summarise(SUM = sum(TOTAL *DOSE_g)) %>%
+  mutate(ADJ = SUM/(1.2*10^5))
+```
+
+
+```{r}
+df_lax_prf_g %>%
+  filter(YEAR == "2023") %>%
+  group_by(DRUG_en) %>%
+  summarise(SUM = sum(VALUE *DOSE_g))
+```
+
+```{r}
+df_lax_prf_g %>%
+  filter(DRUG_en == "Lactulose (conventional)") %>% 
+  View()
+```
+
+
+```{r}
+df_lax_prf_g %>%
+  filter(DRUG_en == "Lactulose (conventional)") %>% 
+  filter(is.infinite(VALUE_imp))
+```
+
+```{r}
+df_lax_prf_g %>%
+  filter(DRUG_en == "Lactulose (conventional)") %>% 
+  filter(is.na(VALUE_imp))
+```
+
+```{r}
+df_lax_prf_g %>%
+  filter(DRUG_en == "Lactulose (conventional)") %>% 
+  group_by(DRUG_en, YEAR, DAY, PRF,  iso_3166_2, REG) %>%
+  summarise(SUM = sum(VALUE*DOSE_g))
+```
+
+
+```{r}
+df_lax_prf_g %>%
+  group_by(DRUG_en, YEAR, DAY, PRF,  iso_3166_2, REG) %>%
+  summarise(SUM = sum(VALUE*DOSE_g)) %>%
+  ggplot(aes(YEAR, SUM, group = PRF))+
+  geom_line()+
+  facet_wrap2(vars(DRUG_en),
+              scales = "free",
+              ncol = 3)+
+  theme_classic()+
+  theme(axis.text.x = element_text(angle = 90))
+```
+
+
+```{r}
+df_lax_prf_ddd <- df_lax_prf_g %>%
+  group_by(DRUG_en, YEAR, DAY, PRF,  iso_3166_2, REG) %>%
+  summarise(SUM = sum(VALUE*DOSE_g)) %>%
+  mutate(ID = paste0(iso_3166_2, "_", YEAR)) %>%
+    left_join(df_pop_prf %>%
+                mutate(ID = paste0(iso_3166_2, "_", YEAR)) %>%
+                select(ID, ALL_total) %>%
+                rename(POP = "ALL_total"),
+              by = join_by(ID)) %>%
+    mutate(DDD = SUM/ (POP * DAY) )
+
+df_lax_prf_ddd
+```
+
+```{r}
+df_lax_prf_ddd %>%
+  group_by(DRUG_en) %>%
+  summarise(MAX = max(DDD))
+```
+
+
+```{r}
+df_y_scale <- tibble(DRUG_en = lax_drug_en,
+                     TRANS = c(1, 10^3, 10^3, 1, 1, 10^6, 10^3, 10^6, 10^3, 1),
+                     YMAX = c(60, 900, 80, 20, 20, 250, 2, 150, 50, 75),
+                     YBRK = c(15, 300, 20, 5, 5,  50, 0.5, 50, 10, 15),
+                     YSUP = c("", "m", "m", "", "","μ", "m", "μ", "m", "")
+                     )
+```
+
+
+
+```{r}
+df_lax_prf_trs <- df_lax_prf_ddd %>%
+  left_join(df_y_scale,
+            by = join_by(DRUG_en)) %>%
+  mutate(TRS = DDD * TRANS)
+```
+
+```{r}
+df_x_scale <- df_lax_prf_trs %>%
+  group_by(DRUG_en) %>%
+  mutate(YEAR = as.numeric(YEAR)) %>%
+  summarise(XMIN = min(YEAR),
+            XMAX = max(YEAR)) %>%
+  mutate(XLIM = case_when(XMIN %in% c(2014, 2018) ~ 2024,
+                          XMIN %in% c(2017, 2019) ~ 2023)) %>%
+  mutate(XBRK = case_when(XMIN %in% c(2014) ~ 5,
+                          XMIN %in% c(2017, 2018) ~ 3,
+                          XMIN %in%  c(2019) ~ 2))
+
+df_x_scale
+```
+
+```{r}
+df_lax_prf_rkt <- df_lax_prf_trs %>%
+  mutate(YEAR = as.numeric(YEAR)) %>%
+  mutate(BLOCK = str_remove(iso_3166_2, "JP-")) %>%
+  mutate(BLOCK = as.numeric(BLOCK))
+```
+
+```{r}
+# do with purrr
+
+list_rkt <- purrr::map(lax_drug_en, function(lax){
+  
+  df_in <- df_lax_prf_rkt %>%
+    filter(DRUG_en == lax) 
+  
+  res <- rkt(date = df_in$YEAR, 
+               y = df_in$TRS, 
+               block = df_in$BLOCK, 
+               correct = TRUE)
+})
+```
+
+```{r}
+for (i in 1:length(list_rkt)){
+  print(lax_drug_en[[i]])
+  print(list_rkt[[i]])
+}
+```
+
+
+
+```{r}
+df_lax_prf_q <- df_lax_prf_trs %>%
+  group_by(DRUG_en, YEAR) %>%
+  summarise(q_0 = quantile(TRS, probs = 0),
+            q_10 = quantile(TRS, probs = 0.1),
+            q_20 = quantile(TRS, probs = 0.2),
+            q_25 = quantile(TRS, probs = 0.25),
+            q_30 = quantile(TRS, probs = 0.3),
+            q_40 = quantile(TRS, probs = 0.4),
+            q_50 = quantile(TRS, probs = 0.5),
+            q_60 = quantile(TRS, probs = 0.6),
+            q_70 = quantile(TRS, probs = 0.7),
+            q_75 = quantile(TRS, probs = 0.75),
+            q_80 = quantile(TRS, probs = 0.8),
+            q_90 = quantile(TRS, probs = 0.9),
+            q_100 = quantile(TRS, probs = 1.0))
+```
+
+```{r}
+df_lax_prf_long <- df_lax_prf_q %>%
+  pivot_longer(cols = starts_with("q_"),
+               names_to = "QT",
+               values_to = "VALUE")
+
+df_lax_prf_long
+```
+
+
+```{r}
+# national average
+
+# calculate national average for 2024
+
+df_lax_ddd_mean <-df_lax_prf_g %>%
+  distinct(SHEET, DRUG_name, YEAR, DAY, .keep_all = TRUE) %>%
+  group_by(DRUG_en, YEAR, DAY) %>%
+  summarise(SUM = sum(TOTAL * DOSE_g)) %>%
+  left_join(df_pop_prf %>%
+                filter(PRF_jp == "total") %>%
+                select(YEAR, ALL_total) %>%
+                rename(POP = "ALL_total"),
+              by = join_by(YEAR)) %>%
+  mutate(MEAN = SUM/(POP *DAY)) %>%
+  left_join(df_y_scale,
+            by = join_by(DRUG_en)) %>%
+  mutate(MEAN = MEAN * TRANS) 
+```
+
+
+```{r}
+# dummy legend
+
+ p1_b_dum <- df_lax_prf_q %>% 
+    filter(DRUG_en == lax_drug_en[1]) %>%
+    mutate(YEAR = as.numeric(YEAR)) %>%
+  bind_cols(MED = c(rep("Geographic median", 5),
+                 rep("National", 6))) %>%
+  ggplot()+
+    geom_line(aes(x = YEAR, y = q_50, linetype = MED),linewidth = 0.5, colour = "black")+
+#  scale_colour_manual(values = "black",
+#                    label = "Geographic median")+
+      geom_ribbon(aes(x = YEAR, ymin = q_25, ymax = q_75, fill = DRUG_en),
+                      alpha = 1/3)+
+    scale_fill_manual(values = "#e377c2",
+                    label = "25–75% percentile")+
+  
+  guides(linetype = guide_legend(order = 1),
+         fill = guide_legend(order = 2,
+                             override.aes = list(linewidth = 0.1,
+                                                 colour = "black",
+                                                 alpha = 1/3)))+
+
+  theme_classic()+
+  theme(legend.title = element_blank(),
+        legend.text = element_text(size = 8, colour = "black"),
+       # legend.spacing.y = unit(0, "mm"),
+        
+        legend.margin = margin(0, 0, 0, 0, "mm"))
+
+ p1_b_dum
+```
+
+```{r}
+p1_b_leg <- p1_b_dum %>% get_legend() %>% wrap_elements()
+
+p1_b_leg 
+```
+
+```{r}
+list_p1_b <- purrr::map(lax_drug_en, function(lax){
+  
+     xmin <- df_x_scale %>% filter(DRUG_en == lax) %>% pull(XMIN)
+     xmax <- df_x_scale %>% filter(DRUG_en == lax) %>% pull(XMAX)
+     xbrk <- df_x_scale %>% filter(DRUG_en == lax) %>% pull(XBRK)
+     
+     ymin <- df_y_scale %>% filter(DRUG_en == lax) %>% pull(YMAX)
+     ymax <- df_y_scale %>% filter(DRUG_en == lax) %>% pull(YMAX)
+     ybrk <- df_y_scale %>% filter(DRUG_en == lax) %>% pull(YBRK)
+     
+     ysup <- df_y_scale %>% filter(DRUG_en == lax) %>% pull(YSUP)
+     
+ df_lax_prf_q %>% 
+    filter(DRUG_en == lax) %>%
+    mutate(YEAR = as.numeric(YEAR)) %>%
+    ggplot(aes(YEAR))+
+    
+ #   geom_ribbon(aes(ymin = q_10, ymax = q_90),
+#              fill = "#74add1", alpha = 0.5)+
+#    geom_ribbon(aes(ymin = q_20, ymax = q_80),
+#              fill = "#e0f3f8", alpha = 0.5)+
+#    geom_ribbon(aes(ymin = q_30, ymax = q_70),
+#              fill = "#fee090", alpha = 0.5)+
+#    geom_ribbon(aes(ymin = q_40, ymax = q_60),
+#              fill = "#f46d43", alpha = 0.5)+
+   
+       geom_line(data = df_lax_prf_trs %>%
+              mutate(YEAR = as.numeric(YEAR)) %>%
+              filter(DRUG_en == lax),
+            aes(YEAR, TRS, group = PRF),
+            colour = "#7f7f7f",
+            alpha = 0.5,
+            linewidth = 0.2,
+            inherit.aes = FALSE)+
+   
+    geom_ribbon(aes(ymin = q_25, ymax = q_75),
+              fill = "#e377c2", alpha = 1/3)+
+   
+    geom_line(data = df_lax_ddd_mean %>%
+              mutate(YEAR = as.numeric(YEAR)) %>%
+              filter(DRUG_en == lax),
+            aes(YEAR, MEAN, group = DRUG_en),
+            colour = "black",
+            alpha = 1,
+            linewidth = 0.3,
+            linetype = 3,
+            inherit.aes = FALSE)+
+   
+   geom_line(aes(YEAR, q_50),
+            colour = "black",
+            linewidth = 0.3)+
+   
+#    geom_ribbon(aes(ymin = q_10, ymax = q_90),
+#              fill = "#74add1", alpha = 0.5)+
+#    geom_ribbon(aes(ymin = q_20, ymax = q_80),
+#              fill = "#e0f3f8", alpha = 0.5)+
+#    geom_ribbon(aes(ymin = q_30, ymax = q_70),
+#              fill = "#fee090", alpha = 0.5)+
+#    geom_ribbon(aes(ymin = q_40, ymax = q_60),
+#              fill = "#f46d43", alpha = 0.5)+
+
+  geom_line(aes(YEAR, q_50),
+            colour = "black",
+            linewidth = 0.3)+
+    
+#  geom_text(data = rkt_label,
+#            aes(x = XMIN, y = YLABP, label = p_label),
+#              hjust = 0, vjust = 0.5,
+##              size= 2.8, colour = "black" ,
+#            parse = TRUE,
+#            inherit.aes = FALSE)+
+    
+#      geom_text(data = rkt_label,
+#            aes(x = XMIN, y = YLABT, label = tau_label),
+#              hjust = 0, vjust = 0.5,
+#              size= 2.8, colour = "black" ,
+#            parse = TRUE,
+#            inherit.aes = FALSE)+
+
+    scale_x_continuous(limits = c(xmin, xmax),
+                       breaks = seq(xmin, xmax, xbrk))+
+  scale_y_continuous(limits = c(0, ymax),
+                     breaks = seq(0, ymax, ybrk))+
+    labs(title = lax,
+         x = "Year",
+         y = paste0("**",
+                    ysup,
+                    "g/day/10<sup>3</sup> people**"))+
+  theme_classic()+
+   theme(
+         plot.title = element_text(size = 8, colour = "black", face = "bold",
+                                  hjust = 0.5),
+        axis.title.x = element_text(size = 8, colour = "black", face = "bold"),
+        axis.title.y =  element_markdown(size = 8, colour = "black"),
+        axis.text.x = element_text(size = 8, colour = "black"), 
+                               #  angle = 90, hjust = 1, vjust = 0.5),
+        axis.text.y = element_text(size = 8, colour = "black"),
+        axis.line = element_line(linewidth = 0.3),
+        axis.ticks = element_line(linewidth = 0.3),
+        legend.title = element_text(size = 8, colour = "black", face = "bold"),
+        legend.text = element_text(size = 8, colour = "black"), 
+        legend.position = "none",
+      #  legend.background = element_blank()
+        legend.margin = margin(0, 0, 0, 0, unit = "mm"),
+        plot.margin = margin(1, 1, 1, 1, unit = "mm"))
+})
+```
+
+```{r}
+for (i in 1:length(list_p1_b)){
+  print(list_p1_b[[i]])
+}
+```
+
+
+
+```{r}
+for ( i in 1:length(list_p1_a)){
+  
+  if (i %in% 1:8){
+    list_p1_a[[i]] <- list_p1_a[[i]]+
+      theme(axis.title.x = element_blank())
+    
+  }
+  
+  else {
+        list_p1_a[[i]] <- list_p1_a[[i]]
+    
+  }
+  
+}
+```
+
+
+```{r}
+for ( i in 1:length(list_p1_b)){
+  
+  if (i %in% 1:8){
+    list_p1_b[[i]] <- list_p1_b[[i]]+
+      theme(axis.title.x = element_blank())
+    
+  }
+  
+  else {
+        list_p1_b[[i]] <- list_p1_b[[i]]
+    
+  }
+  
+}
+```
+
+```{r}
+for (i in 1:length(list_p1_a)){
+  assign(paste0("p1_a", i),
+         list_p1_a[[i]])
+}
+```
+
+```{r}
+for (i in 1:length(list_p1_b)){
+  assign(paste0("p1_b", i),
+         list_p1_b[[i]])
+}
+```
+
+```{r}
+p1_a1 <- p1_a1 +
+  labs(tag = "a")+
+  theme(plot.tag = element_text(size = 12, colour = "black", face = "bold"))
+
+p1_b1 <- p1_b1 +
+  labs(tag = "b")+
+  theme(plot.tag = element_text(size = 12, colour = "black", face = "bold"))
+```
+
+```{r}
+p1 <- p1_a1 + p1_a2 + p1_a3 + p1_a4 +
+  p1_a5 + p1_a6 + p1_a7 + p1_a8 +
+  p1_a9 + p1_a10 + p1_a_leg +
+  p1_b1 + p1_b2 + p1_b3 + p1_b4 +
+  p1_b5 + p1_b6 + p1_b7 + p1_b8 +
+  p1_b9 + p1_b10 + p1_b_leg +
+  plot_layout(design = "
+              ABCD
+              EFGH
+              IJK#
+              LMNO
+              PQRS
+              TUV#")
+
+ggsave("../figure/FigS13.svg", p1, width = 174, height= 234,
+       units = "mm")
+  
+```
+

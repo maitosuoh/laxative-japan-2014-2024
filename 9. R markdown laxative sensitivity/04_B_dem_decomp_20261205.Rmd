@@ -1,0 +1,512 @@
+---
+title: "Laxative"
+output: html_document
+date: "2026-04-17"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+library(tidyverse)
+library(readxl)
+library(openxlsx)
+
+library(stringi)
+
+library(rnaturalearth)
+
+library(viridis)
+
+library(fpp3)
+library(ggh4x)
+
+library(ggtext)
+library(scales)
+
+library(patchwork)
+library(cowplot)
+
+library(DasGuptR)
+```
+
+
+```{r}
+# make df folder
+
+dir.create("../df/lax/analysis", showWarnings = TRUE, recursive = FALSE, mode = "0777")
+```
+
+
+# read files
+
+```{r}
+files_drug <- list.files("../df/lax/format", pattern = "lax") %>% str_remove("\\.RDS")
+
+files_drug
+```
+
+```{r}
+path_drug <- paste0("../df/lax/format/", files_drug, ".RDS")
+
+path_drug
+```
+
+```{r}
+for (i in 1:length(path_drug)){
+  assign(files_drug[i], readRDS(path_drug[i]))
+}
+```
+
+```{r}
+df_lax_dem <- df_lax_dem %>%
+  mutate(VALUE = replace_na(VALUE, 0)) %>%
+  ungroup()
+```
+
+```{r}
+df_lax_dem <- df_lax_dem %>%
+  rename(YEAR = "YEAR_str") %>%
+  mutate(DRUG_en = DRUG_en2)
+```
+
+#read pop
+
+```{r}
+df_pop_dem <- readRDS("../rds/pop/dem/df_pop_dem.RDS")
+```
+
+# format pop
+
+```{r}
+df_pop_dem_cat <- df_pop_dem %>%
+  filter(AGE != "total") %>%
+  mutate(AGE= str_remove(AGE, "_")) %>%
+  mutate(AGE = as.numeric(AGE))
+```
+
+
+```{r}
+df_pop_dem_cat <- df_pop_dem_cat %>%
+  mutate(AGE_cat = case_when(AGE %in% 0:4 ~ "0-4",
+                             AGE %in% 5:9 ~ "5-9",
+                             AGE %in% 10:14 ~ "10-14",
+                             AGE %in% 15:19 ~ "15-19",
+                             AGE %in% 20:24 ~ "20-24",
+                             AGE %in% 25:29 ~ "25-29",
+                             AGE %in% 30:34 ~ "30-34",
+                             AGE %in% 35:39 ~ "35-39",
+                             AGE %in% 40:44 ~ "40-44",
+                             AGE %in% 45:49 ~ "45-49",
+                             AGE %in% 50:54 ~ "50-54",
+                             AGE %in% 55:59 ~ "55-59",
+                             AGE %in% 60:64 ~ "60-64",
+                             AGE %in% 65:69 ~ "65-69",
+                             AGE %in% 70:74 ~ "70-74",
+                             AGE %in% 75:79 ~ "75-79",
+                             AGE %in% 80:84 ~ "80-84",
+                             AGE %in% 85:89 ~ "85-89",
+                             AGE >= 90 ~ "90-"
+                             ))
+```
+
+```{r}
+df_pop_dem_cat <- df_pop_dem_cat %>%
+  mutate(AGE_cat = str_replace_all(AGE_cat, "-", "–"))
+```
+
+
+```{r}
+df_pop_dem_cat %>% count(AGE_cat)
+```
+
+
+```{r}
+df_pop_dem_cat %>% colnames()
+```
+
+
+```{r}
+df_pop_dem_long <- df_pop_dem_cat %>%
+  select(YEAR, AGE_cat, ALL_total, ALL_m, ALL_f) %>%
+  rename(
+         Male = "ALL_m",
+         Female = "ALL_f") %>%
+  pivot_longer(cols = c(Male, Female),
+               names_to = "SEX",
+               values_to = "POP") %>%
+  mutate(SEX = factor(SEX, levels = c("Male", "Female")))
+```
+
+```{r}
+df_pop_dem_long
+```
+
+```{r}
+df_pop_dem_sa <- df_pop_dem_long %>%
+  group_by(YEAR, AGE_cat, SEX) %>%
+  summarise(POP = sum(POP)) %>%
+  ungroup() %>%
+  rename(AGE = "AGE_cat") 
+```
+
+
+```{r}
+df_lax_dem %>%
+  count(DRUG_name)
+```
+
+```{r}
+df_lax_dem %>%
+  count(ING)
+```
+
+```{r}
+df_lax_dem %>% count(AGE)
+```
+
+# recode lax_dem
+
+```{r}
+levels_age <- df_lax_dem %>%
+  distinct(AGE) %>% arrange(AGE) %>% pull(AGE) %>%
+  str_replace_all("-", "–")
+```
+
+
+```{r}
+df_lax_dem <- df_lax_dem %>%
+  mutate(AGE = as.character(AGE)) %>%
+  mutate(AGE = str_replace_all(AGE, "-", "–")) %>%
+  mutate(AGE = factor(AGE, levels = levels_age ))
+```
+
+
+## check overall durg
+
+
+```{r}
+df_lax_dem %>%
+  count(DRUG_en)
+```
+
+
+# analysis
+# clean lactlose
+
+```{r}
+df_lax_dem <- df_lax_dem %>%
+  mutate(UNIT = case_when(UNIT_ndb == "包" ~ "pack",
+                          .default = UNIT))
+```
+
+```{r}
+df_lax_dem <- df_lax_dem %>%
+  mutate(PCNT = as.numeric(PCNT)) %>%
+  mutate(PCNT = case_when(DRUG_en == "Lactulose" & is.na(PCNT) ~ 100,
+                          .default = PCNT))
+```
+
+
+# format DOSE
+
+```{r}
+df_lax_dem_g <- df_lax_dem %>%
+  filter(!is.na(DRUG_en)) %>%
+  mutate(DOSE_g = case_when(
+    DRUG_en == "Magnesium oxide" & UNIT =="g" & DOSE == 1 ~ 1*PCNT/100,
+    DRUG_en == "Magnesium oxide" & UNIT =="g" & DOSE == 10 ~ 1,
+    DRUG_en == "Sennoside" & PCNT == 8 ~ DOSE * PCNT/100,
+    DRUG_en == "Sodium picosulfate" & PCNT == 1 ~ 1/100,
+    DRUG_en == "Sodium picosulfate" & PCNT == 0.75 ~  7.5/1000,
+    DRUG_en == "Lactulose" & UNIT == "pack" ~ DOSE * PCNT/100,
+    DRUG_en == "Lactulose" & UNIT %in% c("g", "mL") ~ DOSE * PCNT/100,
+    UNIT == "mg" ~ DOSE/10^3,
+    UNIT == "μg" ~ DOSE/10^6,
+    .default = DOSE
+    ))
+```
+
+
+```{r}
+df_lax_dem_g %>%
+  filter(str_detect(DRUG_name, "モビコール"))%>%
+  distinct(DRUG_name, .keep_all = TRUE) %>%
+  View()
+```
+
+
+```{r}
+# df_lax_dem_g_lac <- df_lax_dem_g %>%
+#  filter(DRUG_en == "Lactulose") %>%
+#  mutate(DRUG_en = case_when(str_detect(DRUG_name, "ラグノス") ~ "Lactulose (new)",
+#                             !str_detect(DRUG_name, "ラグノス") ~ "Lactulose (old)"))
+
+# df_lax_dem_g_lac
+```
+
+
+
+# check MgO
+
+```{r}
+lax_drug_en <- df_lax_dem_g %>%
+  arrange(DRUG_en) %>% distinct(DRUG_en) %>% pull(DRUG_en) %>% as.character()
+  
+lax_drug_en 
+```
+
+```{r}
+# lax_drug_en <- c(lax_drug_en[1:4],
+#                 "Lactulose (old)",
+#                 "Lactulose (new)",
+#                 lax_drug_en[5:9])
+```
+
+
+```{r}
+# label_lax_dem <- tibble(SEX =  c(rep("Male", 9), rep("Female", 9)),
+#                        LABEL = rep(lax_drug_en , 2),
+#                        DRUG_en = rep(lax_drug_en , 2),
+#                        x = 10, y = 25,
+#                        vjust = 1, hjust = 0.5) %>%
+#  mutate(SEX = factor(SEX, levels = c("Male", "Female"))) %>%
+#  mutate(DRUG_en = factor(DRUG_en, levels = lax_drug_en))
+#                        
+#label_lax_dem                     
+```
+
+
+```{r}
+df_lax_dem_sa <- df_lax_dem_g %>%
+#  bind_rows(df_lax_dem_g_lac) %>%
+#  mutate(DRUG_en = factor(DRUG_en, levels = lax_drug_en)) %>%
+  group_by(YEAR, DAY, SEX, AGE, DRUG_en) %>%
+  summarise(SUM = sum(VALUE * DOSE_g)) %>%
+  mutate(ID = paste0(AGE, "_",SEX, "_", YEAR)) %>%
+  left_join(df_pop_dem_sa %>%
+              mutate(ID = paste0(AGE, "_",SEX, "_", YEAR)) %>%
+              select(ID, POP),
+            by = join_by(ID)) %>%
+  mutate(DDD = SUM/(POP*DAY))
+  
+df_lax_dem_sa 
+```
+```{r}
+df_lax_dem_sa %>%
+  filter(DRUG_en %in% c(lax_drug_en[1])) %>%
+  filter(YEAR %in% c("2019", "2024"))
+```
+
+```{r}
+df_lax_dem_sa %>% ungroup() %>%count(DRUG_en)
+```
+
+
+```{r}
+# 
+t1_mgo <- df_lax_dem_sa %>%
+  filter(DRUG_en %in% c(lax_drug_en[1])) %>%
+  filter(YEAR %in% c("2019", "2024")) %>%
+  mutate(SUM = SUM/DAY) %>%
+  dgnpop(pop = "YEAR",
+         factors = "SUM",
+         id_vars = c("AGE", "SEX"),
+         crossclassified = "POP") |>
+  dg_table() %>%
+  as.data.frame() 
+
+t1_mgo
+```
+
+```{r}
+list_dg_1 <- purrr::map(lax_drug_en, function(lax){
+  
+  df_lax_dem_sa %>%
+  filter(DRUG_en == lax) %>%
+  filter(YEAR %in% c("2019", "2024")) %>%
+  mutate(SUM = SUM/DAY) %>%
+  dgnpop(pop = "YEAR",
+         factors = "SUM",
+         id_vars = c("AGE", "SEX"),
+         crossclassified = "POP") |>
+  dg_table() %>%
+  as.data.frame() %>%
+    rownames_to_column(var = "CAT") %>%
+    as_tibble() %>%
+    mutate(DRUG_en = lax)
+}) %>%
+  list_rbind()
+```
+
+```{r}
+df_dg_1 <- list_dg_1 %>%
+  filter(CAT != "crude") %>%
+  mutate(CAT = str_remove(CAT, "_.+")) %>%
+  mutate(CAT = str_replace(CAT, "SUM", "Rate")) %>%
+  mutate(CAT = str_to_sentence(CAT)) %>%
+  mutate(CAT = factor(CAT, levels = c("Age", "Sex", "Rate"))) %>%
+  mutate(DRUG_en = factor(DRUG_en, levels = lax_drug_en)) %>%
+  relocate(DRUG_en, .before = "CAT")
+```
+
+
+```{r}
+scale_dg_1 <- df_dg_1 %>%
+  group_by(DRUG_en) %>%
+  summarise(YMAX = max(decomp),
+            YMIN = min(decomp)) %>%
+  mutate(YHI = case_when(YMAX > 300 ~ 400,
+                         YMAX > 100 ~ 200,
+                         .default = 110)) %>%
+  mutate(YLO = case_when(YMIN < -200 ~ -300,
+                         YMIN < -40 ~ -100,
+                         .default = -25)) %>%
+  
+  mutate(YFR = case_when(YLO == 350 ~ 300 ,
+                         YLO == -10 ~ 0,
+                         .default = YLO)) %>%
+    
+  mutate(YTO = case_when(YHI == -300 ~ -300,
+                         YHI == 110 ~ 100,
+                         .default = YHI)) %>%
+
+  mutate(YBR = case_when(YFR == -25 & YTO == 100 ~ 25,
+                         YFR == -50 & YTO == 200 ~ 50,
+                         .default = 100))
+
+scale_dg_1
+```
+
+```{r}
+scale_dg_1 <- scale_dg_1 %>%
+  mutate(YRAN = YHI-YLO)
+
+scale_dg_1 
+```
+```{r}
+df_dg_1
+```
+
+
+
+```{r}
+label_dg_1 <- df_dg_1 %>%
+  mutate(LABEL = case_when(abs(decomp) > 100 ~ formatC(decomp, digits = 3, format = "fg"),
+                           .default = formatC(decomp, digits = 2, format = "fg"))) %>%
+  mutate(LABEL = str_replace(LABEL, "-", "−")) %>%
+  mutate(LABEL = paste0(LABEL, "%")) %>%
+  left_join(scale_dg_1 %>% select(DRUG_en, YRAN),
+            by = join_by(DRUG_en)) %>%
+  
+  
+  mutate(YPOS = case_when(# CAT == "Age" & DRUG_en == "Sennoside" ~ 250/20, 
+                         #  CAT == "Age" & DRUG_en == "Sodium picosulfate" ~ decomp + 600/20, 
+    
+    
+                          CAT == "Age" & decomp > 0  ~ decomp + YRAN/20,
+                          CAT == "Age" & decomp < 0  ~ decomp  - YRAN/20,
+                          
+                        #  CAT == "Sex" & DRUG_en == "Sennoside" ~ decomp + 250/50, 
+                        #  CAT == "Sex" & DRUG_en == "Sodium picosulfate" ~ decomp - 600/20, 
+                          CAT == "Sex" & decomp > 0 ~ decomp  +YRAN/20,
+                          CAT == "Sex" & decomp < 0 ~ decomp -YRAN/20,
+                          
+                         # CAT == "Rate" & DRUG_en == "Sennoside" ~ decomp + 250/20, 
+                        #  CAT == "Rate" & DRUG_en == "Sodium picosulfate" ~ decomp - 600/20, 
+                          CAT == "Rate" & decomp > 0 ~ decomp  + YRAN/20,
+                          CAT == "Rate" & decomp < 0 ~ decomp  - YRAN/20
+                          )) %>%
+  
+  mutate(VJUST = case_when(CAT == "Age" & decomp > 0 ~ 0,
+                           CAT == "Age" & decomp < 0 ~ 1,
+                           
+                           CAT == "Sex" & decomp > 0 ~ 0,
+                           CAT == "Sex" & decomp < 0 ~ 1,
+                           
+                           CAT == "Rate" & decomp > 0 ~ 0,
+                           CAT == "Rate" & decomp < 0 ~ 1
+                          ))
+
+label_dg_1
+```
+
+```{r}
+label_dg_1
+```
+
+
+```{r}
+p1 <- df_dg_1 %>%
+  select(DRUG_en, CAT, decomp) %>%
+  ggplot(aes(CAT, decomp, fill = CAT))+
+  geom_col(width = 0.5)+
+  scale_fill_manual(values = c("#17becf", "#ff7f0e", "#e377c2"))+
+  facet_wrap2(vars(DRUG_en),
+              scales = "free_y",
+              ncol = 4)+
+  geom_hline(yintercept = 0, linetype = 3)+
+  theme_classic()+
+  theme(strip.background = element_blank(),
+        strip.clip = "off",
+        legend.position = "none")
+
+p1
+```
+
+```{r}
+list_p2_b <- purrr::map(lax_drug_en, function(lax){
+  
+  yhi <- scale_dg_1 %>% filter(DRUG_en == lax) %>% pull(YHI)
+  ylo <- scale_dg_1 %>% filter(DRUG_en == lax) %>% pull(YLO)
+  
+  yfr <- scale_dg_1 %>% filter(DRUG_en == lax) %>% pull(YFR)
+  yto <- scale_dg_1 %>% filter(DRUG_en == lax) %>% pull(YTO)
+  ybr <- scale_dg_1 %>% filter(DRUG_en == lax) %>% pull(YBR)
+  
+  df_label <- label_dg_1 %>% filter(DRUG_en == lax)
+  
+  df_dg_1 %>%
+    filter(DRUG_en == lax) %>%
+    select(DRUG_en, CAT, decomp) %>%
+    ggplot(aes(CAT, decomp, fill = CAT))+
+    geom_col(width = 0.5)+
+    
+    scale_fill_manual(values = c("#17becf", "#ff7f0e", "#e377c2"))+
+    
+    geom_text(data =   df_label,
+              aes(CAT, YPOS,  label = LABEL, vjust = VJUST),
+              size = 2.8, colour = "black") +
+    
+    geom_hline(yintercept = 0, linetype = 3, linewidth = 0.3)+
+    scale_y_continuous(limits = c(ylo, yhi),
+                       breaks = seq(yfr, yto, ybr)
+                       )+
+    coord_cartesian(clip = "off") +
+    labs(title = lax,
+         x = "Effect",
+         y = "Contribution (%)")+
+    theme_classic()+
+    theme(plot.title = element_text(size = 8, colour = "black", face = "bold", hjust = 0.5),
+          axis.title = element_text(size = 8, colour = "black", face = "bold"),
+          axis.text = element_text(size = 8, colour = "black"),
+          axis.line = element_line(linewidth = 0.3, colour = "black"),
+          axis.ticks = element_line(linewidth = 0.3, colour = "black"),
+          legend.position = "none",
+          plot.margin = margin(1, 1, 1, 1, "mm"))
+  
+})
+```
+
+```{r}
+for (i in 1:length(list_p2_b)){
+  
+  print(list_p2_b[[i]])
+  
+}
+```
+
+```{r}
+saveRDS(list_p2_b, "../plot/figs2/list_p2_b.RDS")
+```

@@ -1,0 +1,94 @@
+---
+title: "Untitled"
+output: html_document
+date: "2024-10-16"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+
+library(tidyverse)
+library(readxl)
+library(openxlsx)
+library(readxl)
+
+```
+
+```{r}
+# make df folder
+
+dir.create("../rds/age", showWarnings = TRUE, recursive = FALSE, mode = "0777")
+```
+
+
+```{r}
+name_files <- list.files("../rds/age", pattern = "2024") %>% str_remove("\\.RDS")
+
+name_files
+```
+
+
+```{r}
+path_files <- paste0("../rds/age/", name_files, ".RDS") 
+
+path_files
+```
+
+```{r}
+df_age_2024 <- readRDS(path_files)
+```
+
+
+```{r}
+colnames_old <- c("PRF_jp",
+                                       "ALL_2024",
+                                       "NUM_65_2024",
+                                       "NUM_75_2024.PCT_65_2024",
+                                      # "PCT_65_2024",
+                                       "PCT_75_2024",
+                                       "PCT_65_2050.PCT_75_2050",
+                                      # "PCT_75_2050",
+                                       "INCREASE")
+```
+
+```{r}
+colnames_new <- colnames_old %>% str_split("\\.") %>% unlist()
+
+colnames_new 
+```
+
+```{r}
+colnames(df_age_2024) <- colnames_old 
+```
+
+```{r}
+df_age_2024 <- df_age_2024 %>%
+  filter(!is.na(PRF_jp))
+```
+
+```{r}
+df_age_2024_sep <- df_age_2024 %>%
+  separate_wider_delim(NUM_75_2024.PCT_65_2024, delim = " ",
+                       names = c("NUM_75_2024", "PCT_65_2024")) %>%
+  separate_wider_delim(PCT_65_2050.PCT_75_2050, delim = " ",
+                       names = c("PCT_65_2050", "PCT_75_2050")) 
+```
+
+```{r}
+colnames_new[colnames_new != "PRF_jp"]
+```
+
+
+```{r}
+df_age_2024_sep <- df_age_2024_sep %>%
+  mutate(across(everything(), ~ str_remove_all(.x, "\\,"))) %>%
+  mutate(across(any_of(colnames_new[colnames_new != "PRF_jp"]),
+                ~ as.numeric(.x)))
+```
+
+```{r}
+saveRDS(df_age_2024_sep, "../rds/age/df_age_2024.RDS")
+```

@@ -1,0 +1,265 @@
+---
+title: "Laxative"
+output: html_document
+date: "2026-04-17"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+library(tidyverse)
+library(readxl)
+library(openxlsx)
+
+library(stringi)
+
+library(rnaturalearth)
+
+library(viridis)
+
+library(fpp3)
+library(ggh4x)
+
+library(ggtext)
+library(scales)
+
+library(patchwork)
+library(cowplot)
+```
+
+
+```{r}
+# make df folder
+
+dir.create("../df/lax/analysis", showWarnings = TRUE, recursive = FALSE, mode = "0777")
+```
+
+
+# read files
+
+```{r}
+files_drug <- list.files("../df/lax/format", pattern = "lax") %>% str_remove("\\.RDS")
+
+files_drug
+```
+
+```{r}
+path_drug <- paste0("../df/lax/format/", files_drug, ".RDS")
+
+path_drug
+```
+
+```{r}
+for (i in 1:length(path_drug)){
+  assign(files_drug[i], readRDS(path_drug[i]))
+}
+```
+
+# read drug
+
+```{r}
+ df_drug <- readRDS("../rds/drug/annual/df_drug_annual.RDS")
+```
+
+```{r}
+file_p1 <- list.files("../plot/fig1/", pattern = "list") %>% str_remove_all("\\.RDS")
+
+path_p1 <-list.files("../plot/fig1/", full.names = TRUE)
+```
+
+```{r}
+for (i in 1:length(file_p1)){
+  
+  assign(file_p1[i], readRDS(path_p1[i]))
+  
+}
+```
+
+```{r}
+for (i in 1:length(list_p1_a)){
+  
+  if (i %in% 1){
+    list_p1_a[[i]] <- list_p1_a[[i]]
+    
+  }
+  
+  else {
+        list_p1_a[[i]] <- list_p1_a[[i]]+
+      theme(axis.title.y = element_blank())
+  }
+  
+}
+```
+
+```{r}
+p1_a_leg <- list_p1_a[[1]] %>% get_legend() %>% wrap_elements()
+
+```
+
+
+```{r}
+for (i in 1:length(list_p1_a)){
+  
+      list_p1_a[[i]] <- list_p1_a[[i]]+
+        theme(legend.position = "none")
+    
+  }
+```
+
+
+```{r}
+for (i in 1:length(list_p1_b)){
+  
+  if (i %in% 11){
+    list_p1_b[[i]] <- list_p1_b[[i]]
+    
+  }
+  
+  else {
+        list_p1_b[[i]] <- list_p1_b[[i]]+
+      theme(axis.title.x = element_blank())
+  }
+  
+}
+```
+
+```{r}
+for (i in 1:length(list_p1_b)){
+  
+  if (i %in% c(1, 6)){
+    list_p1_b[[i]] <- list_p1_b[[i]]
+  }
+  
+  else {
+    list_p1_b[[i]] <- list_p1_b[[i]] +
+      theme(axis.title.y = element_blank())
+  }
+  
+}
+```
+
+
+```{r}
+for (i in 1:length(list_p1_c)){
+  
+  if (i %in% 6:9){
+    list_p1_c[[i]] <- list_p1_c[[i]]
+  }
+  
+  else {
+    list_p1_c[[i]] <- list_p1_c[[i]]+
+      theme(axis.title.x = element_blank())
+  }
+  
+}
+```
+
+
+```{r}
+for (i in 1:length(list_p1_c)){
+  
+  if (i %in% c(1, 6, 11)){
+    list_p1_c[[i]] <- list_p1_c[[i]]
+  }
+  
+  else {
+    list_p1_c[[i]] <- list_p1_c[[i]]+
+      theme(axis.title.y = element_blank())
+  }
+  
+}
+```
+
+```{r}
+p1_c_leg <- list_p1_c[[1]] %>% get_legend() %>% wrap_elements()
+```
+
+
+```{r}
+for (i in 1:length(list_p1_c)){
+  
+  list_p1_c[[i]] <- list_p1_c[[i]]+
+    theme(legend.position = "none")
+  
+}
+```
+
+
+```{r}
+for (i in 1:length(list_p1_a)){
+  
+  assign(paste0("p1_a", i), list_p1_a[[i]])
+  
+}
+```
+
+
+```{r}
+for (i in 1:length(list_p1_b)){
+  
+  assign(paste0("p1_b", i), list_p1_b[[i]])
+  
+}
+```
+
+```{r}
+for (i in 1:length(list_p1_c)){
+  
+  assign(paste0("p1_c", i), list_p1_c[[i]])
+  
+}
+```
+
+```{r}
+p1_a1 <- p1_a1 +
+  labs(tag = "a")+
+  theme(plot.tag = element_text(size = 12, colour = "black", face = "bold"))
+```
+
+
+```{r}
+p1_b1 <- p1_b1 +
+  labs(tag = "b")+
+  theme(plot.tag = element_text(size = 12, colour = "black", face = "bold"))
+```
+
+```{r}
+p1_c1 <- p1_c1 +
+  labs(tag = "c")+
+  theme(plot.tag = element_text(size = 12, colour = "black", face = "bold"))
+```
+
+```{r}
+#p1_b_new <- p1_b + theme(legend.position = "none")
+  
+#p1_c_leg <- p1_c %>% get_legend() %>% wrap_elements()
+```
+
+
+```{r}
+p1 <- p1_a1 + p1_a2 + p1_a3 + p1_a4 + p1_a_leg +
+  p1_b1 + p1_b2 + p1_b3 + p1_b4 +  p1_b5 + 
+  p1_b6 + p1_b7 + p1_b8 + p1_b9 + p1_b10  +
+  p1_b11 +
+  p1_c1 + p1_c2 + p1_c3 + p1_c4 +  p1_c5 + 
+  p1_c6 + p1_c7 + p1_c8 + p1_c9 + p1_c_leg +
+  
+  plot_layout(ncol = 5,
+  design = "
+  ABCDE
+  FGHIJ
+  KLMNO
+  P####
+  QRSTU
+  VWXYZ") 
+
+p1
+```
+
+```{r}
+ggsave("../figure/Fig1.pdf", p1,
+      width = 174, height = 234, units = "mm")
+```
+

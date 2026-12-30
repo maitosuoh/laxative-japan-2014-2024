@@ -1,0 +1,59 @@
+---
+title: "HBV NA"
+output: html_document
+date: "2025-11-30"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+library(tidyverse)
+```
+
+```{r}
+# create directories
+
+dir.create("../zip/master", showWarnings = TRUE, recursive = FALSE, mode = "0777")
+
+```
+
+
+
+```{r}
+# xlsx files for oral drug, outpatient 
+#　内服　外来 院外　制年齢
+
+# 11th 2024
+
+# https://www.mhlw.go.jp/content/12400000/001744600.zip
+
+url_drug_zip <- c("https://shinryohoshu.mhlw.go.jp/shinryohoshu/file/etc/H24_y.zip",
+                  "https://shinryohoshu.mhlw.go.jp/shinryohoshu/file/etc/H26_y.zip",
+                  "https://shinryohoshu.mhlw.go.jp/shinryohoshu/file/etc/H28_y.zip",
+                  "https://shinryohoshu.mhlw.go.jp/shinryohoshu/file/etc/H30_y.zip",
+                  "https://shinryohoshu.mhlw.go.jp/shinryohoshu/file/etc/R01_y.zip",
+                  "https://shinryohoshu.mhlw.go.jp/shinryohoshu/file/etc/R02_y.zip",
+                  "https://shinryohoshu.mhlw.go.jp/shinryohoshu/file/etc/R03_y.zip",
+                  "https://shinryohoshu.mhlw.go.jp/shinryohoshu/file/etc/R04_y.zip",
+                  "https://shinryohoshu.mhlw.go.jp/shinryohoshu/file/etc/R05_y.zip",
+                  "https://shinryohoshu.mhlw.go.jp/shinryohoshu/file/etc/R06_y.zip",
+                  "https://shinryohoshu.mhlw.go.jp/shinryohoshu/file/etc/R07_y.zip"
+)
+
+```
+
+```{r}
+file_drug_zip <- url_drug_zip %>% str_extract("(?<=etc\\/).+\\.zip")
+
+path_drug_zip <- paste0("../zip/master/", file_drug_zip)
+```
+
+```{r}
+for (i in 1:length(url_drug_zip)){
+  download.file(url_drug_zip[i], path_drug_zip[i], mode = "wb")
+  print(paste(file_drug_zip[i], "downloaded"))
+}
+```
+

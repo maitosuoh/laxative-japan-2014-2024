@@ -1,0 +1,192 @@
+---
+title: "Laxative"
+output: html_document
+date: "2026-04-17"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+library(tidyverse)
+library(readxl)
+library(openxlsx)
+
+library(rnaturalearth)
+
+library(stringi)
+library(sf)
+
+library(ggh4x)
+
+library(missForest)
+```
+
+```{r}
+# make df folder
+
+# dir.create("../df/impute", showWarnings = TRUE, recursive = FALSE, mode = "0777")
+```
+
+```{r}
+# make df folder
+
+dir.create("../df/lax/format", showWarnings = TRUE, recursive = FALSE, mode = "0777")
+```
+
+
+# read files
+
+```{r}
+file_imp <- list.files("../df/lax/impute") %>% str_remove("\\.RDS")
+
+file_imp
+```
+
+
+```{r}
+path_imp <- list.files("../df/lax/impute",
+                        full.names = TRUE) 
+
+path_imp
+```
+
+```{r}
+# format drug formulation
+
+list_df_imp <- purrr::map(path_imp, function(x){
+  
+  df <- readRDS(x)
+
+  return(df)
+  
+})
+```
+
+```{r}
+for (i in 1:length(list_df_imp )){
+  
+  assign(file_imp[i], list_df_imp[[i]])
+  
+}
+```
+
+```{r}
+df_lax_dem <- df_lax_dem_1 %>%
+  bind_rows(df_lax_dem_2) %>%
+  ungroup()
+```
+
+```{r}
+df_lax_dem <- df_lax_dem %>%
+  mutate(AGE_ori = AGE)
+```
+
+```{r}
+df_lax_dem %>%
+  distinct(AGE) %>% pull(AGE)
+```
+
+
+```{r}
+df_lax_dem <- df_lax_dem %>% 
+  mutate(AGE = fct_recode(AGE,
+                           "90–"= "90–94" ,
+                          "90–" =  "95–99",
+                          "90–" =  "100–" ) )
+```
+
+```{r}
+df_lax_dem %>% distinct(AGE) %>% pull(AGE)
+```
+
+```{r}
+df_lax_dem %>%
+  filter(DRUG_en2 == "Lubiprostone" & DOSE == 24) %>%
+  group_by(AGE, SEX, YEAR_str, SHEET) %>%
+  summarise(SUM = sum(VALUE, na.rm = TRUE)) %>%
+  ggplot(aes(YEAR_str, SUM, group = AGE, colour = AGE))+
+  geom_line()+
+  facet_grid2(SHEET~ SEX,
+              scale = "free_y")+
+  theme_classic()
+```
+
+
+```{r}
+df_lax_dem %>%
+  filter(DRUG_en2 == "Lubiprostone" & DOSE == 24) %>%
+  group_by(AGE, SEX, YEAR_str, SHEET) %>%
+  summarise(SUM = sum(VALUE_imp)) %>%
+  ggplot(aes(YEAR_str, SUM, group = AGE, colour = AGE))+
+  geom_line()+
+  facet_grid2(SHEET~ SEX,
+              scale = "free_y")+
+  theme_classic()
+```
+
+
+```{r}
+df_lax_dem %>% count(SEX, AGE) %>%
+  arrange(desc(AGE))
+```
+
+
+```{r}
+df_lax_prf <- df_lax_prf_1 %>%
+  bind_rows(df_lax_prf_2)
+```
+
+```{r}
+df_lax_dem %>% 
+  filter(is.na(VALUE_imp)) %>%
+  filter(!is.na(TOTAL))
+```
+
+
+```{r}
+df_lax_dem <- df_lax_dem %>%  
+  mutate(DRUG_en2 = str_replace(DRUG_en2, "old", "conventional")) %>%
+  
+    mutate(DRUG_en2 = factor(DRUG_en2, levels = c("Magnesium oxide",
+                                              "Sennoside",
+                                              "Sodium picosulfate",
+                                              "Lactulose (conventional)",
+                                              "Lactulose (new)",
+                                              "Lubiprostone",
+                                              "Linaclotide",
+                                              "Naldemedine tosilate",
+                                              "Elobixibat",
+                                              "Macrogol")))
+```
+
+```{r}
+df_lax_prf <- df_lax_prf %>%  
+    mutate(DRUG_en2 = str_replace(DRUG_en2, "old", "conventional")) %>%
+  
+    mutate(DRUG_en2 = factor(DRUG_en2, levels = c("Magnesium oxide",
+                                              "Sennoside",
+                                              "Sodium picosulfate",
+                                              "Lactulose (conventional)",
+                                              "Lactulose (new)",
+                                              "Lubiprostone",
+                                              "Linaclotide",
+                                              "Naldemedine tosilate",
+                                              "Elobixibat",
+                                              "Macrogol")))
+```
+
+
+
+```{r}
+saveRDS(df_lax_dem, "../df/lax/format/df_lax_dem.RDS")
+```
+
+```{r}
+saveRDS(df_lax_prf, "../df/lax/format/df_lax_prf.RDS")
+```
+
+
+
+# end of run

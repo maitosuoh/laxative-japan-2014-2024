@@ -1,0 +1,2175 @@
+---
+title: "Laxative"
+output: html_document
+date: "2026-04-17"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+library(tidyverse)
+library(readxl)
+library(openxlsx)
+
+library(rnaturalearth)
+
+library(stringi)
+library(sf)
+
+library(ggh4x)
+
+library(missForest)
+```
+
+```{r}
+# make df folder
+
+# dir.create("../df/format", showWarnings = TRUE, recursive = FALSE, mode = "0777")
+```
+
+```{r}
+# make df folder
+
+dir.create("../df/lax/allo", showWarnings = TRUE, recursive = FALSE, mode = "0777")
+```
+
+
+# read files
+
+```{r}
+file_long <- list.files("../df/lax/long") %>% str_remove("\\.RDS")
+
+file_long
+```
+
+```{r}
+file_dem <- file_long[str_detect(file_long, "dem")]
+  
+file_prf <- file_long[str_detect(file_long, "prf")]
+```
+
+```{r}
+path_long <- paste0("../df/lax/long/", file_long, ".RDS")
+
+path_long
+```
+
+```{r}
+path_dem <- path_long[str_detect(path_long, "dem")]
+  
+path_prf <- path_long[str_detect(path_long, "prf")]
+```
+
+```{r}
+df_lax_all <- purrr::map2(file_long, path_long, function(x, y){
+  
+  assign(x, readRDS(y))
+}) %>%
+  list_rbind()
+```
+
+
+```{r}
+# rows patch for NA values in UNIT_ndb
+
+df_unit_patch <- df_lax_all %>%
+  ungroup() %>%
+  filter(!is.na(UNIT_ndb)) %>%
+  distinct(COST_code, UNIT_ndb) 
+
+df_unit_patch
+```
+
+```{r}
+readRDS(path_long[1]) %>%
+  mutate(UNIT_ndb = as.character(UNIT_ndb)) %>%
+  count(UNIT_ndb)
+```
+
+```{r}
+df_lax_all <- df_lax_all %>%
+  rows_patch(y = df_unit_patch,
+             by = "COST_code",
+             unmatched = "ignore")
+```
+
+```{r}
+df_lax_all <- df_lax_all %>%
+     mutate(UNIT_ndb = case_when(is.na(UNIT_ndb) & str_detect(DRUG_name, "錠") ~ "錠",
+                   is.na(UNIT_ndb) & str_detect(DRUG_name, "カプセル") ~ "カプセル",
+                   is.na(UNIT_ndb) & str_detect(DRUG_name, "末") ~ "ｇ",
+                   .default = UNIT_ndb
+                   ))
+```
+
+```{r}
+df_lax_all %>%
+  filter(str_detect(DRUG_name, "シロップ")) %>%
+  distinct(DRUG_name, UNIT_ndb)
+```
+
+```{r}
+df_lax_all %>%
+  filter(str_detect(DRUG_name, "シロップ") & UNIT_ndb == "包")
+```
+
+
+
+```{r}
+df_lax_all <- df_lax_all %>%
+   mutate(UNIT_en = case_when(UNIT_ndb == "錠" ~ "tablet",
+                             UNIT_ndb == "カプセル" ~ "capsule",
+                             UNIT_ndb == "包" & str_detect(DRUG_name, "シロップ") ~ "ml",
+                             str_detect(DRUG_name, "シロップ") ~ "ml",
+                             UNIT_ndb == "包" ~ "pack",
+                             .default = stri_trans_general(UNIT_ndb, "Fullwidth-Halfwidth") %>% str_to_lower() ) )
+```
+
+```{r}
+df_lax_all %>%
+  filter(str_detect(DRUG_name, "シロップ")) %>%
+  distinct(DRUG_name, UNIT_ndb, UNIT_en)
+```
+
+```{r}
+df_lax_all %>%
+  filter(str_detect(DRUG_name, "ピコスルファート")) %>%
+  distinct(DRUG_name, UNIT_ndb, UNIT_en)
+```
+
+```{r}
+df_lax_all %>%
+  filter(str_detect(DRUG_en, "Lactulose") & UNIT_en == "pack") %>%
+  count(DRUG_name)
+```
+
+
+```{r}
+df_lax_all %>%
+  count(DRUG_en2, UNIT_en)
+```
+
+```{r}
+df_lax_all %>% filter(UNIT_en == "mL")
+
+df_lax_all %>% filter(UNIT_en == "ml")
+```
+
+
+```{r}
+df_lax_all %>%
+  filter(DRUG_en2 == "Lactulose (old)" & UNIT_en == "pack") %>%
+  distinct(DRUG_name) %>%
+  pull(DRUG_name)
+```
+
+```{r}
+df_lax_all %>%
+  count(UNIT_en)
+```
+
+```{r}
+df_lax_all %>%
+  distinct(DRUG_name, UNIT_en) %>%
+  filter(is.na(UNIT_en))
+```
+
+```{r}
+# format drug formulation
+
+list_df_lax <- purrr::map(path_long, function(x){
+  
+  df <- readRDS(x)
+  
+  df <- df %>%
+    mutate(UNIT_ndb = as.character(UNIT_ndb)) %>%
+  #  mutate(UNIT_jp = UNIT_ndb) %>%
+    rows_patch(y = df_unit_patch,
+             by = "COST_code",
+             unmatched = "ignore")
+  
+  df <- df %>%
+     mutate(UNIT_jp = case_when(is.na(UNIT_ndb) & str_detect(DRUG_name, "錠") ~ "錠",
+                   is.na(UNIT_ndb) & str_detect(DRUG_name, "カプセル") ~ "カプセル",
+                   is.na(UNIT_ndb) & str_detect(DRUG_name, "末") ~ "ｇ",
+                   .default = UNIT_ndb
+                   ))
+  
+  df <- df %>%
+   mutate(UNIT_en = case_when(UNIT_jp == "錠" ~ "tablet",
+                             UNIT_jp == "カプセル" ~ "capsule",
+                             
+                             UNIT_jp == "包" & str_detect(DRUG_name, "シロップ") ~ "ml",
+                             str_detect(DRUG_name, "シロップ") ~ "ml",
+                             
+                             UNIT_jp == "包" ~ "pack",
+                             .default = stri_trans_general(UNIT_jp, "Fullwidth-Halfwidth") %>% str_to_lower() ) )
+  
+  return(df)
+  
+})
+```
+
+```{r}
+# fill missing values
+
+list_df_lax <- purrr::map(list_df_lax, function(df){
+
+  df <- df %>%
+    group_by(COST_code, DRUG_name, YEAR_str, SHEET) %>%
+    mutate(N_na = sum(!is.na(VALUE)),
+           SUM_rm = sum(VALUE, na.rm = TRUE)) %>%
+    mutate(VALUE =  case_when( TOTAL == SUM_rm & is.na(VALUE) ~ 0,
+                             
+                             (YEAR_str %in% c("2014", "2015") & N_na == 37) |
+                               (!YEAR_str %in% c("2014", "2015") & N_na == 41) ~ TOTAL-SUM_rm,
+                             .default = VALUE)) %>%
+  ungroup()
+})
+```
+
+
+```{r}
+for (i in 1:length(list_df_lax)){
+  
+  assign(file_long[i], list_df_lax[[i]])
+  
+}
+```
+
+
+```{r}
+levels_drug_en2 <- df_lax_dem_2 %>%
+  distinct(DRUG_en2) %>%
+  pull(DRUG_en2)
+
+levels_drug_en2
+```
+
+```{r}
+levels_drug_en2_new <- c(levels_drug_en2[1:2],
+                         levels_drug_en2[4],
+                                              levels_drug_en2[5],
+                                              levels_drug_en2[10],
+                                              levels_drug_en2[3],
+                                              levels_drug_en2[6:9]
+                                              )
+
+levels_drug_en2_new
+```
+
+
+```{r}
+df_lax_all <- df_lax_all %>%
+  mutate(DRUG_en2 = factor(DRUG_en2, levels = levels_drug_en2_new))
+```
+
+```{r}
+levels_unit_en <- df_lax_all %>%
+  distinct(UNIT_en) %>%
+  pull(UNIT_en)
+
+levels_unit_en
+```
+
+```{r}
+df_lax_unit <- df_lax_all %>%
+  distinct(DRUG_en2, UNIT_en) %>%
+  arrange(DRUG_en2)
+
+df_lax_unit
+```
+
+# dem 1
+
+```{r}
+levels_drug_unit <- df_lax_unit %>%
+  mutate(ID = paste(DRUG_en2, UNIT_en)) %>%
+  pull(ID)
+```
+
+
+```{r}
+df_lax_dem_1 %>%
+  filter(DRUG_en2 == levels_drug_en2_new[6]) %>%
+  distinct(YEAR_str, SHEET, DRUG_name, .keep_all = TRUE) %>%
+  mutate(DIF = (SUM_rm - TOTAL)/SUM_rm) %>%
+  mutate(ID = paste(DRUG_name, UNIT_en)) %>%
+  ggplot(aes(DIF))+
+  geom_histogram()+
+  facet_grid2(rows = vars(YEAR_str),
+              cols = vars(SHEET))
+
+```
+
+
+
+
+```{r}
+# what is the minimum threshold ?
+
+df_lax_dem_1  %>%
+  distinct(SHEET, YEAR_str, DRUG_name, COST_code, .keep_all = TRUE) %>%
+  mutate(RED = -(SUM_rm - TOTAL)/TOTAL *100) %>%
+  group_by(SHEET, UNIT_en, YEAR_str, DRUG_en2) %>%
+  summarise(RED_max = max(RED),
+            RED_min = min(RED))
+```
+
+```{r}
+# for each year, which is the minimum
+
+df_lax_dem_1  %>%
+  distinct(SHEET, YEAR_str, DRUG_name, COST_code, .keep_all = TRUE) %>%
+  mutate(RED = -(SUM_rm - TOTAL)/TOTAL *100) %>%
+  group_by(SHEET, UNIT_en, YEAR_str, DRUG_en2) %>%
+  summarise(RED_max = max(RED),
+            RED_min = min(RED)) %>%
+  group_by(SHEET, YEAR_str) %>%
+  summarise(RED_max2 = max(RED_max),
+            RED_min2 = min(RED_min))
+```
+
+```{r}
+# for each year, which is the minimum
+
+df_lax_dem_1  %>%
+  distinct(SHEET, YEAR_str, DRUG_name, COST_code, .keep_all = TRUE) %>%
+  mutate(RED = -(SUM_rm - TOTAL)/TOTAL *100) %>%
+  group_by(SHEET, UNIT_en, YEAR_str, DRUG_en2) %>%
+  summarise(RED_max = max(RED, na.rm = TRUE),
+            RED_min = min(RED, na.rm = TRUE)) %>%
+  
+  mutate(SHEET = case_when(str_detect(SHEET, "out") ~ "out",
+                           .default = SHEET)) %>%
+  
+  mutate(UNIT_en2 = case_when(# DRUG_en2 == "Sennoside" & UNIT_en %in% c("g", "ml") ~ "g/ml",
+                                DRUG_en2 == "Sodium picosulfate" & UNIT_en %in% c("g", "ml") ~ "g/ml",
+                                DRUG_en2 == "Sodium picosulfate" & UNIT_en %in% c("tablet",	"capsule") ~ "tablet/capsule",
+                                DRUG_en2 == "Lactulose (old)" & UNIT_en %in% c("g", "ml") ~ "g/ml",
+                                .default = UNIT_en
+                                )) %>%
+  
+  group_by(SHEET, YEAR_str, UNIT_en2, DRUG_en2) %>%
+  summarise(RED_max2 = max(RED_max, na.rm = TRUE),
+            RED_min2 = min(RED_min, na.rm = TRUE)) %>%
+  arrange(desc(RED_min2))
+```
+
+
+```{r}
+# for each year, which is the minimum
+
+df_lax_dem_2  %>%
+  distinct(SHEET, YEAR_str, DRUG_name, COST_code, .keep_all = TRUE) %>%
+  mutate(RED = -(SUM_rm - TOTAL)/TOTAL *100) %>%
+  group_by(SHEET, UNIT_en, YEAR_str, DRUG_en2) %>%
+  summarise(RED_max = max(RED, na.rm = TRUE),
+            RED_min = min(RED, na.rm = TRUE)) %>%
+  
+  mutate(SHEET = case_when(str_detect(SHEET, "out") ~ "out",
+                           .default = SHEET)) %>%
+  
+  mutate(UNIT_en2 = case_when(# DRUG_en2 == "Sennoside" & UNIT_en %in% c("g", "ml") ~ "g/ml",
+                                DRUG_en2 == "Sodium picosulfate" & UNIT_en %in% c("g", "ml") ~ "g/ml",
+                                DRUG_en2 == "Sodium picosulfate" & UNIT_en %in% c("tablet",	"capsule") ~ "tablet/capsule",
+                                DRUG_en2 == "Lactulose (old)" & UNIT_en %in% c("g", "ml") ~ "g/ml",
+                                .default = UNIT_en
+                                )) %>%
+  
+  group_by(SHEET, YEAR_str, UNIT_en2, DRUG_en2) %>%
+  summarise(RED_max2 = max(RED_max, na.rm = TRUE),
+            RED_min2 = min(RED_min, na.rm = TRUE)) %>%
+  arrange(desc(RED_min2))
+```
+
+```{r}
+df_lax_prf_1  %>%
+  distinct(SHEET, YEAR_str, DRUG_name, COST_code, .keep_all = TRUE) %>%
+  mutate(RED = -(SUM_rm - TOTAL)/TOTAL *100) %>%
+  group_by(SHEET, UNIT_en, YEAR_str, DRUG_en2) %>%
+  summarise(RED_max = max(RED, na.rm = TRUE),
+            RED_min = min(RED, na.rm = TRUE)) %>%
+  
+  mutate(SHEET = case_when(str_detect(SHEET, "out") ~ "out",
+                           .default = SHEET)) %>%
+  
+  mutate(UNIT_en2 = case_when(# DRUG_en2 == "Sennoside" & UNIT_en %in% c("g", "ml") ~ "g/ml",
+                                DRUG_en2 == "Sodium picosulfate" & UNIT_en %in% c("g", "ml") ~ "g/ml",
+                                DRUG_en2 == "Sodium picosulfate" & UNIT_en %in% c("tablet",	"capsule") ~ "tablet/capsule",
+                                DRUG_en2 == "Lactulose (old)" & UNIT_en %in% c("g", "ml") ~ "g/ml",
+                                .default = UNIT_en
+                                )) %>%
+  
+  group_by(SHEET, YEAR_str, UNIT_en2, DRUG_en2) %>%
+
+  summarise(RED_max2 = max(RED_max, na.rm = TRUE),
+            RED_min2 = min(RED_min, na.rm = TRUE)) %>%
+  arrange(desc(RED_min2))
+```
+
+```{r}
+df_lax_prf_2  %>%
+  distinct(SHEET, YEAR_str, DRUG_name, COST_code, .keep_all = TRUE) %>%
+  mutate(RED = -(SUM_rm - TOTAL)/TOTAL *100) %>%
+  group_by(SHEET, UNIT_en, YEAR_str, DRUG_en2) %>%
+  summarise(RED_max = max(RED, na.rm = TRUE),
+            RED_min = min(RED, na.rm = TRUE)) %>%
+  
+  mutate(SHEET = case_when(str_detect(SHEET, "out") ~ "out",
+                           .default = SHEET)) %>%
+  
+  mutate(UNIT_en2 = case_when(# DRUG_en2 == "Sennoside" & UNIT_en %in% c("g", "ml") ~ "g/ml",
+                                DRUG_en2 == "Sodium picosulfate" & UNIT_en %in% c("g", "ml") ~ "g/ml",
+                                DRUG_en2 == "Sodium picosulfate" & UNIT_en %in% c("tablet",	"capsule") ~ "tablet/capsule",
+                                DRUG_en2 == "Lactulose (old)" & UNIT_en %in% c("g", "ml") ~ "g/ml",
+                                .default = UNIT_en
+                                )) %>%
+  
+  group_by(SHEET, YEAR_str, UNIT_en2, DRUG_en2) %>%
+
+  summarise(RED_max2 = max(RED_max, na.rm = TRUE),
+            RED_min2 = min(RED_min, na.rm = TRUE)) %>%
+  arrange(desc(RED_max2)) %>%
+  filter(DRUG_en2 == "Sennoside")
+```
+
+
+```{r}
+allocate_value <- function(x, y){
+  
+  df <- x %>%
+      mutate(RED = -(SUM_rm - TOTAL)/TOTAL *100) %>%
+  
+  mutate(ALLO_1 = case_when(y - N_na > 0 & RED > 0 & RED < 1 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(38- N_na),
+                            .default = 0)) %>%
+  
+  mutate(ALLO_2 = case_when(y - N_na > 0 & RED > 0 & RED < 2 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(38- N_na),
+                            .default = 0)) %>%
+  
+  mutate(ALLO_3 = case_when(y - N_na > 0 & RED > 0 & RED < 3 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(38- N_na),
+                            .default = 0)) %>%
+  
+  mutate(ALLO_4 = case_when(y - N_na > 0 & RED > 0 & RED < 4 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(38- N_na),
+                            .default = 0)) %>%
+  
+  mutate(ALLO_5 = case_when(y - N_na > 0 & RED > 0 & RED < 5 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(38- N_na),
+                            .default = 0)) %>%
+  
+  mutate(ALLO_10 = case_when(y - N_na > 0 & RED > 0 & RED < 10 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(38- N_na),
+                            .default = 0)) %>%
+  
+  mutate(ALLO_15 = case_when(y - N_na > 0 & RED > 0 & RED < 15 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(38- N_na),
+                            .default = 0)) %>%
+  
+  mutate(ALLO_20 = case_when(y- N_na > 0 & RED > 0 & RED < 20 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(38- N_na),
+                            .default = 0)) 
+  
+  return(df)
+  
+}
+
+allocate_value <- Vectorize(allocate_value)
+```
+
+```{r}
+# fill based on threshold 1%, 5%, 10%, 15%
+
+df_lax_dem_1_allo <- df_lax_dem_1 %>%
+  
+  mutate(RED = -(SUM_rm - TOTAL)/TOTAL *100) %>%
+  
+  mutate(ALLO_1 = case_when(38- N_na > 0 & RED > 0 & RED < 1 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(38- N_na),
+                            .default = NA)) %>%
+  
+  mutate(ALLO_2 = case_when(38- N_na > 0 & RED > 0 & RED < 2 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(38- N_na),
+                            .default = NA)) %>%
+  
+  mutate(ALLO_3 = case_when(38- N_na > 0 & RED > 0 & RED < 3 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(38- N_na),
+                            .default = NA)) %>%
+  
+  mutate(ALLO_3.3 = case_when(38 - N_na > 0 & RED > 0 & RED < 3.3 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(38- N_na),
+                            .default = NA)) %>%
+  
+  mutate(ALLO_4 = case_when(38- N_na > 0 & RED > 0 & RED < 4 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(38- N_na),
+                            .default = NA)) %>%
+  
+  mutate(ALLO_5 = case_when(38- N_na > 0 & RED > 0 & RED < 5 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(38- N_na),
+                            .default = NA)) %>%
+  
+  mutate(ALLO_10 = case_when(38- N_na > 0 & RED > 0 & RED < 10 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(38- N_na),
+                            .default = NA)) %>%
+  
+  mutate(ALLO_15 = case_when(38- N_na > 0 & RED > 0 & RED < 15 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(38- N_na),
+                            .default = NA)) %>%
+  
+  mutate(ALLO_20 = case_when(38- N_na > 0 & RED > 0 & RED < 20 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(38- N_na),
+                            .default = NA)) 
+
+
+```
+
+```{r}
+# fill based on threshold 1%, 5%, 10%, 15%
+
+df_lax_prf_1_allo <- df_lax_prf_1 %>%
+  
+  mutate(RED = -(SUM_rm - TOTAL)/TOTAL *100) %>%
+  
+  mutate(ALLO_1 = case_when(47- N_na > 0 & RED > 0 & RED < 1 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(47 - N_na),
+                            .default = NA)) %>%
+  
+  mutate(ALLO_2 = case_when(47 - N_na > 0 & RED > 0 & RED < 2 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(47 - N_na),
+                            .default = NA)) %>%
+  
+  mutate(ALLO_3 = case_when(47- N_na > 0 & RED > 0 & RED < 3 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(47 - N_na),
+                            .default = NA)) %>%
+  
+  mutate(ALLO_3.3 = case_when(47- N_na > 0 & RED > 0 & RED < 3.3 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(47 - N_na),
+                            .default = NA)) %>%
+  
+  mutate(ALLO_4 = case_when(47- N_na > 0 & RED > 0 & RED < 4 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(47 - N_na),
+                            .default = NA)) %>%
+  
+  mutate(ALLO_5 = case_when(47- N_na > 0 & RED > 0 & RED < 5 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(47 - N_na),
+                            .default = NA)) %>%
+  
+  mutate(ALLO_10 = case_when(47- N_na > 0 & RED > 0 & RED < 10 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(47 - N_na),
+                            .default = NA)) %>%
+  
+  mutate(ALLO_15 = case_when(47- N_na > 0 & RED > 0 & RED < 15 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(47 - N_na),
+                            .default = NA)) %>%
+  
+  mutate(ALLO_20 = case_when(47 - N_na > 0 & RED > 0 & RED < 20 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(47 - N_na),
+                            .default = NA)) 
+
+```
+
+
+
+```{r}
+# filled ones
+
+df_lax_dem_1_allo %>%
+  filter(ALLO_5 > 0 & is.na(VALUE)) %>%
+  count(YEAR_str, DRUG_name, SHEET) 
+```
+
+
+```{r}
+df_lax_dem_1_allo %>%
+  filter(ALLO_1 > 0 & is.na(VALUE)) %>%
+  count(YEAR_str, DRUG_name, SHEET) 
+```
+
+```{r}
+df_lax_prf_1_allo %>%
+  filter(ALLO_1 > 0 & is.na(VALUE)) %>%
+  count(YEAR_str, DRUG_name, SHEET) 
+```
+
+# dem 2
+
+```{r}
+# fill based on threshold 1%, 5%, 10%, 15%
+
+df_lax_dem_2_allo <- df_lax_dem_2 %>%
+  
+  mutate(RED = -(SUM_rm - TOTAL)/TOTAL *100) %>%
+  
+  mutate(ALLO_1 = case_when(42- N_na > 0 & RED > 0 & RED < 1 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(42- N_na),
+                            .default = NA)) %>%
+  
+  mutate(ALLO_2 = case_when(42 - N_na > 0 & RED > 0 & RED < 2 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(42- N_na),
+                            .default = NA)) %>%
+  
+  mutate(ALLO_3 = case_when(42- N_na > 0 & RED > 0 & RED < 3 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(42 - N_na),
+                            .default = NA)) %>%
+  
+  mutate(ALLO_3.3 = case_when(42- N_na > 0 & RED > 0 & RED < 3.3 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(42 - N_na),
+                            .default = NA)) %>%
+  
+  mutate(ALLO_4 = case_when(42 - N_na > 0 & RED > 0 & RED < 4 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(42 - N_na),
+                            .default = NA)) %>%
+  
+  mutate(ALLO_5 = case_when(42 - N_na > 0 & RED > 0 & RED < 5 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(42 - N_na),
+                            .default = NA)) %>%
+  
+  mutate(ALLO_10 = case_when(42 - N_na > 0 & RED > 0 & RED < 10 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(42 - N_na),
+                            .default = NA)) %>%
+  
+  mutate(ALLO_15 = case_when(42 - N_na > 0 & RED > 0 & RED < 15 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(42- N_na),
+                            .default = NA)) %>%
+  
+  mutate(ALLO_20 = case_when(42 - N_na > 0 & RED > 0 & RED < 20 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(42- N_na),
+                            .default = NA)) 
+
+
+```
+
+
+```{r}
+df_lax_prf_2_allo <- df_lax_prf_2 %>%
+  
+  mutate(RED = -(SUM_rm - TOTAL)/TOTAL *100) %>%
+  
+  mutate(ALLO_1 = case_when(47- N_na > 0 & RED > 0 & RED < 1 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(47- N_na),
+                            .default = NA)) %>%
+  
+  mutate(ALLO_2 = case_when(47- N_na > 0 & RED > 0 & RED < 2 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(47- N_na),
+                            .default = NA)) %>%
+  
+  mutate(ALLO_3 = case_when(47- N_na > 0 & RED > 0 & RED < 3 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(47 - N_na),
+                            .default = NA)) %>%
+  
+  mutate(ALLO_3.3 = case_when(47- N_na > 0 & RED > 0 & RED < 3.3 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(47 - N_na),
+                            .default = NA)) %>%
+  
+  mutate(ALLO_4 = case_when(47- N_na > 0 & RED > 0 & RED < 4 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(47 - N_na),
+                            .default = NA)) %>%
+  
+  mutate(ALLO_5 = case_when(47- N_na > 0 & RED > 0 & RED < 5 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(47 - N_na),
+                            .default = NA)) %>%
+  
+  mutate(ALLO_10 = case_when(47- N_na > 0 & RED > 0 & RED < 10 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(47 - N_na),
+                            .default = NA)) %>%
+  
+  mutate(ALLO_15 = case_when(47- N_na > 0 & RED > 0 & RED < 15 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(47 - N_na),
+                            .default = NA)) %>%
+  
+  mutate(ALLO_20 = case_when(47- N_na > 0 & RED > 0 & RED < 20 & is.na(VALUE) ~ (TOTAL-SUM_rm)/(47 - N_na),
+                            .default = NA)) 
+```
+
+```{r}
+df_lax_dem_2_allo %>%
+  filter(str_detect(DRUG_name, "アミティーザ")) %>% View()
+```
+
+
+```{r}
+df_lax_dem_1_allo %>%
+  group_by(DRUG_en, UNIT_en, SHEET) %>%
+  slice_max(RED, n = 1) %>%
+  distinct(DRUG_en, UNIT_en, SHEET, .keep_all = TRUE) %>%
+  arrange(desc(RED))
+```
+
+```{r}
+df_lax_dem_2_allo %>%
+  group_by(DRUG_en, UNIT_en, SHEET) %>%
+  slice_max(RED, n = 1) %>%
+  distinct(DRUG_en, UNIT_en, SHEET, .keep_all = TRUE) %>%
+  arrange(desc(RED))
+```
+
+```{r}
+df_lax_prf_2_allo %>%
+  group_by(DRUG_en2, UNIT_en, SHEET) %>%
+  slice_max(RED, n = 1) %>%
+  distinct(DRUG_en2, UNIT_en, SHEET, .keep_all = TRUE) %>%
+  arrange(desc(RED))
+```
+
+
+```{r}
+saveRDS( df_lax_dem_1_allo, "../df/lax/allo/df_lax_dem_1.RDS")
+
+saveRDS(df_lax_prf_1_allo, "../df/lax/allo/df_lax_prf_1.RDS")
+
+saveRDS(df_lax_dem_2_allo, "../df/lax/allo/df_lax_dem_2.RDS")
+
+saveRDS(df_lax_prf_2_allo, "../df/lax/allo/df_lax_prf_2.RDS")
+```
+
+
+
+
+
+
+
+# end for now
+
+```{r}
+df_lax_dem_2 %>% head()
+```
+
+```{r}
+df_lax_dem_2 %>%
+  filter(str_detect(DRUG_name, "アミティーザ")) %>%
+  View()
+```
+
+```{r}
+df_lax_dem_2 %>%
+  filter(str_detect(DRUG_name, "アミティーザ")) %>%
+  mutate(RED = TOTAL- SUM_rm) %>%
+  distinct(YEAR_str, SHEET, DRUG_name, RED) %>% View()
+```
+
+```{r}
+df_lax_dem_1 %>%
+  bind_rows(df_lax_dem_2) %>%
+  mutate(RED = (TOTAL- SUM_rm)/TOTAL * 100)   %>%
+  distinct(YEAR_str, SHEET, DRUG_name, RED) %>%
+  summarise(MED = median(RED, na.rm = TRUE),
+            q95 = quantile(RED, probs = 0.05, na.rm = TRUE))
+```
+
+```{r}
+df_lax_dem_1 %>%
+  bind_rows(df_lax_dem_2) %>%
+  mutate(RED = (TOTAL- SUM_rm)/TOTAL * 100)   %>%
+  distinct(YEAR_str, SHEET, DRUG_name, DRUG_en, RED) %>%
+  mutate(Dir = if_else(RED >5, "> 5", "<= 5")) %>%
+  count(YEAR_str, Dir, DRUG_en)
+```
+
+
+```{r}
+df_lax_dem_1 %>%
+  bind_rows(df_lax_dem_2) %>%
+  mutate(RED = (TOTAL- SUM_rm)/TOTAL * 100)   %>%
+  distinct(YEAR_str, SHEET, DRUG_name, RED) %>%
+  ggplot(aes(RED))+
+  geom_histogram()+
+  facet_wrap2(vars(YEAR_str))
+```
+
+
+```{r}
+df_lax_dem_2 %>%
+  mutate(RED = (TOTAL- SUM_rm)/TOTAL*100) %>%
+  distinct(YEAR_str, SHEET, DRUG_name, RED) %>%
+  ggplot(aes(RED))+
+  geom_histogram()+
+  theme_classic()
+```
+
+```{r}
+df_lax_all %>%
+  filter(DRUG_en2 == "Lactulose (old)" & UNIT_ndb == "包") %>%
+  View()
+```
+
+
+```{r}
+#df_lax_dem_re %>% count(AGE)
+```
+
+
+```{r}
+#impute_dem_1(df_lax_unit$DRUG_en2[1],
+#             df_lax_unit$UNIT_en[1])
+```
+
+```{r}
+   df <- df_lax_dem_re %>%
+     filter(DRUG_en2 == df_lax_unit$DRUG_en2[1] & UNIT_en == df_lax_unit$UNIT_en[1]) %>%
+     group_by(SHEET, YEAR_str, DRUG_name) %>%
+     mutate(PCT = VALUE/TOTAL *100) %>%
+     mutate(DRUG_name = factor(DRUG_name)) %>%
+     mutate(ID = paste0(SEX, "_", AGE, "_", YEAR_str, "_", SHEET)) %>%
+     ungroup()
+```
+
+```{r}
+df %>%
+  group_by(ID) %>%
+  filter(n()>1)
+```
+
+```{r}
+df %>%
+   filter(!is.na(TOTAL)) %>%
+    select(DRUG_name, ID, PCT) %>%
+    pivot_wider(values_from =  PCT, 
+                names_from = ID) %>%
+    column_to_rownames(var = "DRUG_name")
+```
+
+```{r}
+   df  %>%
+  dplyr::summarise(n = dplyr::n(), .by = c(DRUG_name, ID)) |>
+  dplyr::filter(n > 1L)
+```
+
+
+```{r}
+impute_dem_2 <- function(lax){
+  
+   df_lax <- df_lax_dem_2 %>%
+          filter(DRUG_en2 == lax) %>%
+          mutate(ID = paste0(SEX, "_", AGE, "_", YEAR_str, "_", SHEET))
+     
+  df_re <- df_lax  %>%
+     filter(TOTAL != 0 & !is.na(TOTAL)) %>%
+     group_by(SHEET, YEAR_str, DRUG_name) %>%
+     mutate(PCT = VALUE/TOTAL *100) %>%
+     mutate(DRUG_name = factor(DRUG_name)) %>%
+     ungroup()
+  
+  df_wide <- df_re  %>%
+    select(DRUG_name, ID, PCT) %>%
+    pivot_wider(values_from =  PCT, 
+                names_from = ID) %>%
+    column_to_rownames(var = "DRUG_name")
+  
+  set.seed(123)
+  
+  imp <- missForest(xmis = df_wide,
+                    verbose = TRUE)
+  
+  df_imp <- imp$ximp %>%
+    rownames_to_column(var = "DRUG_name") %>%
+    pivot_longer(cols = !DRUG_name,
+                 names_to = "ID",
+                 values_to = "PCT_imp") 
+  
+  df_join <- df_lax %>%
+    mutate(ID = paste0(DRUG_name, "_", ID)) %>%
+    
+    left_join(df_re %>%
+                mutate(ID = paste0(DRUG_name, "_", ID)) %>%
+                select(ID, PCT),
+              by = join_by(ID)) %>%
+    
+    left_join(df_imp %>%
+              mutate(ID = paste0(DRUG_name, "_", ID)) %>%
+              select(ID, PCT_imp),
+            by = join_by(ID))
+  
+  df_fill <- df_join %>%
+    group_by(DRUG_name, SHEET, YEAR_str) %>%
+    mutate(DIF = TOTAL- sum(VALUE, na.rm = TRUE)) %>%
+    mutate(PCT_imp2 = case_when( !is.na(PCT) ~ 0,
+                              .default = PCT_imp) ) %>%
+    mutate(ALLO = PCT_imp2/sum(PCT_imp2)) %>%
+    mutate(VALUE_imp = case_when(!is.na(VALUE) ~ VALUE,
+                             .default = DIF* ALLO))
+  
+  print(paste0(lax, " completed"))
+  
+  return(df_fill)
+}
+```
+
+
+```{r}
+list_lax_imp <- purrr::map(levels_drug_en2_new, impute_dem_2)
+```
+
+```{r}
+levels_drug_en2_new
+```
+
+
+```{r}
+df_ex <- impute_dem_2(levels_drug_en2_new[9])
+```
+
+
+```{r}
+df_lax_dem_2 %>%
+  filter(DRUG_en2 == levels_drug_en2_new[5]) %>%
+  distinct(SHEET, YEAR_str, DRUG_en, N_na, .keep_all = TRUE) %>%
+  select(SHEET, YEAR_str, DRUG_en, TOTAL, SUM_rm, N_na) %>%
+  View()
+```
+
+```{r}
+df_lax_dem_2 %>%
+  distinct(SHEET, YEAR_str, DRUG_en, N_na, .keep_all = TRUE) %>%
+  select(SHEET, YEAR_str, DRUG_name, TOTAL, SUM_rm, N_na) %>%
+  mutate(RED = (SUM_rm - TOTAL)/TOTAL *100 ) %>%
+  arrange(RED)
+```
+
+
+
+```{r}
+df_lax_dem_2 %>%
+  filter(DRUG_name == "重質酸化マグネシウム〈ハチ〉" & YEAR_str == "2024") %>% View()
+```
+
+
+```{r}
+df_ex <- impute_dem_1(df_lax_unit$DRUG_en2[1],
+             df_lax_unit$UNIT_en[1])
+```
+
+
+```{r}
+list_lax_imp <- purrr::map2(df_lax_unit$DRUG_en2, df_lax_unit$UNIT_en, function(lax, unit){
+  
+  df_lax_dem_2_imp %>%
+    filter(DRUG_en2 == lax & UNIT_en == unit) %>%
+    mutate(PCT = VALUE/TOTAL *100) %>%
+    mutate(DRUG_name = factor(DRUG_name)) %>%
+    mutate(ID = paste0(SEX, "_", AGE, "_", YEAR_str, "_", SHEET))
+  
+})
+```
+
+
+
+```{r}
+df_lax_dem_2_imp <- df_lax_dem_2 %>%
+  group_by(COST_code, DRUG_name, YEAR_str, SHEET) %>%
+  mutate(N_na = sum(!is.na(VALUE)),
+         SUM = sum(VALUE, na.rm = TRUE)) %>%
+  mutate(VALUE =  case_when( TOTAL == SUM & is.na(VALUE) ~ 0,
+                             
+                             (YEAR_str %in% c("2014", "2015") & N_na == 37) |
+                               (!YEAR_str %in% c("2014", "2015") & N_na == 41) ~ TOTAL-SUM,
+                             .default = VALUE)) %>%
+  ungroup()
+```
+
+```{r}
+df_mgo_tab <- df_lax_dem_2_imp %>%
+  filter(DRUG_en2 == "Magnesium oxide" & UNIT_en == "tablet") %>%
+    mutate(PCT = VALUE/TOTAL *100) %>%
+  mutate(DRUG_name = factor(DRUG_name)) %>%
+    mutate(ID = paste0(SEX, "_", AGE, "_", YEAR_str, "_", SHEET))
+```
+
+```{r}
+df_mgo_tab_wide <- df_mgo_tab %>%
+  filter(!is.na(TOTAL)) %>%
+  select(DRUG_name, ID, PCT) %>%
+  pivot_wider(values_from =  PCT, 
+              names_from = ID) %>%
+  column_to_rownames(var = "DRUG_name")
+
+df_mgo_tab_wide
+```
+
+```{r}
+set.seed(123)
+
+imp <- missForest(xmis = df_mgo_tab_wide,
+                  
+                  verbose = TRUE)
+```
+```{r}
+df_mgo_tab_imp <- imp$ximp %>%
+    rownames_to_column(var = "DRUG_name") %>%
+  pivot_longer(cols = !DRUG_name,
+                names_to = "ID",
+               values_to = "PCT_imp") 
+
+df_mgo_tab_imp
+```
+
+```{r}
+df_mgo_tab_imp %>% filter(is.na(PCT_imp)) %>% nrow()
+```
+
+
+```{r}
+df_mgo_tab_join <- df_mgo_tab %>%
+  mutate(ID = paste0(DRUG_name, "_", ID)) %>%
+  left_join(df_mgo_tab_imp %>%
+              mutate(ID = paste0(DRUG_name, "_", ID)) %>%
+              select(ID, PCT_imp),
+            by = join_by(ID))
+```
+
+```{r}
+df_mgo_tab_join %>% filter(is.na(PCT_imp)) %>% nrow()
+```
+
+```{r}
+ df_mgo_tab_join %>%
+  group_by(DRUG_name, SHEET, YEAR_str) %>%
+  mutate(DIF = TOTAL- sum(VALUE, na.rm = TRUE)) %>%
+  mutate(PCT_imp = case_when( !is.na(PCT) ~ 0,
+                              .default = PCT_imp) ) %>%
+    mutate(ALLO = PCT_imp/sum(PCT_imp)) # %>%
+#   filter(is.na(PCT_imp)) %>% nrow()
+```
+
+```{r}
+df_mgo_tab_join %>%
+   filter(is.na(VALUE)) %>% nrow()
+```
+```{r}
+df_lax_dem_2 %>%
+  filter(is.na(TOTAL)) %>%
+  select(SHEET, YEAR_str, DRUG_name, TOTAL, VALUE)
+```
+
+
+```{r}
+df_mgo_tab_fill <- df_mgo_tab_join %>%
+  group_by(DRUG_name, SHEET, YEAR_str) %>%
+  mutate(DIF = TOTAL- sum(VALUE, na.rm = TRUE)) %>%
+  mutate(PCT_imp = case_when( !is.na(PCT) ~ 0,
+                              .default = PCT_imp) ) %>%
+  mutate(ALLO = PCT_imp/sum(PCT_imp)) %>%
+  mutate(VALUE = case_when(!is.na(VALUE) ~ VALUE,
+                           .default = DIF* ALLO))
+```
+
+```{r}
+df_mgo_tab_fill %>%
+   filter(is.na(VALUE)) %>% nrow()
+
+```
+```{r}
+df_mgo_tab_fill %>%
+   filter(is.na(VALUE)) %>% View()
+```
+
+```{r}
+df_mgo_tab_fill %>%
+   filter(is.na(TOTAL)) %>% View()
+```
+
+
+```{r}
+df_mgo_tab_fill %>% head()
+```
+
+
+```{r}
+df_mgo_tab_fill %>%
+  group_by(SEX, AGE, YEAR_str) %>%
+  summarise(SUM = sum(VALUE))
+```
+
+```{r}
+df_mgo_tab_fill %>%
+  filter(!is.na(TOTAL)) %>%
+  group_by(SEX, AGE, SHEET, YEAR_str) %>%
+  summarise(SUM = sum(VALUE))
+```
+
+
+```{r}
+df_mgo_tab_fill %>%
+  filter(!is.na(TOTAL)) %>%
+  
+  mutate(AGE = fct_recode(AGE,
+                          "90–" = "90–94",
+                          "90–" = "95–99",
+                          "90–" = "100–",
+                          )) %>%
+
+  group_by(SEX, AGE, SHEET, YEAR_str) %>%
+  summarise(SUM = sum(VALUE)) %>%
+  
+  group_by(SHEET, YEAR_str) %>%
+  mutate(ALL = sum(SUM)) %>%
+  
+  mutate(PCT = SUM/ALL * 100) %>%
+  ggplot(aes( AGE, PCT, group = YEAR_str, colour = YEAR_str )) +
+  geom_line(linewidth = 0.3)+
+  scale_color_manual(values = pals::kovesi.rainbow(n = 9)) +
+  facet_grid(rows = vars(SEX),
+             cols = vars(SHEET))+
+  theme_classic()
+```
+
+
+
+```{r}
+df_lax_dem_imp <- df_lax_dem_imp %>%
+  mutate(UNIT_en_ori = UNIT_en) %>%
+  mutate(UNIT_en = case_when(UNIT_en == "錠" ~ "tablet",
+                             UNIT_en == "カプセル" ~ "capsule",
+                             UNIT_en == "包" ~ "pack",
+                             .default = stri_trans_general(UNIT_en, "Fullwidth-Halfwidth") %>%
+                               str_to_lower()
+                             ))
+```
+
+
+
+
+
+```{r}
+df_lax_dem %>%
+  group_by(YEAR_str, SHEET, DRUG_name) %>%
+  mutate(SUM = sum(VALUE, na.rm = TRUE)) %>%
+  filter(SUM == TOTAL & is.na(VALUE))
+```
+
+
+```{r}
+df_lax_dem %>%
+  group_by(YEAR_str, SHEET, DRUG_name) %>%
+  mutate(SUM = sum(VALUE, na.rm = TRUE)) %>%
+  filter(SUM == TOTAL & is.na(VALUE)) %>%
+  distinct(YEAR_str, SHEET, DRUG_name) 
+```
+
+
+```{r}
+df_lax_dem %>%
+  distinct(AGE)
+```
+
+```{r}
+df_lax_dem %>%
+  group_by(COST_code, DRUG_name, YEAR_str, SHEET) %>%
+  summarise(SUM = sum(!is.na(VALUE))) %>%
+  arrange(desc(SUM))
+```
+
+
+```{r}
+df_lax_dem %>%
+  group_by(COST_code, DRUG_name, YEAR_str, SHEET) %>%
+  summarise(SUM = sum(!is.na(VALUE))) %>%
+  arrange(desc(SUM))
+```
+
+
+```{r}
+df_lax_dem %>%
+  group_by(COST_code, DRUG_name, YEAR_str, SHEET) %>%
+  summarise(SUM = sum(!is.na(VALUE))) %>%
+  ggplot(aes(SUM))+
+  geom_histogram()
+```
+
+```{r}
+df_lax_dem %>%
+  group_by(COST_code, DRUG_name, YEAR_str, SHEET) %>%
+  summarise(SUM = sum(!is.na(VALUE))) %>%
+  ggplot(aes(SUM))+
+  geom_histogram()+
+  facet_grid(cols = vars(SHEET),
+             rows = vars(YEAR_str))
+```
+
+```{r}
+df_lax_dem %>%
+  group_by(COST_code, DRUG_name, YEAR_str, SHEET) %>%
+  summarise(SUM = sum(!is.na(VALUE))) %>%
+  filter( (YEAR_str %in% c("2014", "2015") & SUM == 37) |
+            (!YEAR_str %in% c("2014", "2015") & SUM == 41)
+            ) 
+```
+
+```{r}
+df_lax_dem %>%
+  group_by(COST_code, DRUG_name, YEAR_str, SHEET) %>%
+  mutate(N_na = sum(!is.na(VALUE))) %>%
+    filter( (YEAR_str %in% c("2014", "2015") & N_na == 43) |
+            (!YEAR_str %in% c("2014", "2015") & N_na == 41)
+            ) 
+```
+
+
+```{r}
+df_lax_dem %>%
+  distinct(YEAR_str, SEX, AGE) %>%
+  count(YEAR_str) 
+```
+
+
+```{r}
+df_lax_dem %>%
+  group_by(COST_code, DRUG_name, YEAR_str, SHEET) %>%
+  mutate(N_na = sum(!is.na(VALUE)),
+         SUM = sum(VALUE, na.rm = TRUE)) %>%
+    filter( (YEAR_str %in% c("2014", "2015") & N_na == 37) |
+            (!YEAR_str %in% c("2014", "2015") & N_na == 41)
+            ) %>%
+  relocate(SUM, .after = "TOTAL") %>%
+  filter(is.na(VALUE))
+```
+
+```{r}
+df_lax_dem %>%
+  group_by(COST_code, DRUG_name, YEAR_str, SHEET) %>%
+  mutate(N_na = sum(!is.na(VALUE)),
+         SUM = sum(VALUE, na.rm = TRUE)) %>%
+    filter(TOTAL == SUM) %>%
+  relocate(SUM, .after = "TOTAL") %>%
+  filter(is.na(VALUE))
+```
+
+```{r}
+ df_lax_dem %>% filter(is.na(VALUE)) %>% nrow()
+```
+
+# product-based reduction
+
+```{r}
+ df_lax_dem %>%
+  group_by(YEAR_str, SHEET, DRUG_name) %>%
+  mutate(SUM = sum(VALUE, na.rm = TRUE) ) %>%
+  distinct(YEAR_str, SHEET, DRUG_name, TOTAL, SUM, DRUG_en2) %>%
+  mutate(RED = (SUM- TOTAL)/TOTAL * 100)%>%
+  ggplot(aes( RED))+
+  geom_histogram()+
+  facet_grid(rows = vars(DRUG_en2),
+             cols = vars(YEAR_str),
+             scales = "free")
+```
+```{r}
+ df_lax_dem %>%
+  group_by(YEAR_str, SHEET, DRUG_name) %>%
+  mutate(SUM = sum(VALUE, na.rm = TRUE) ) %>%
+  distinct(YEAR_str, SHEET, DRUG_name, TOTAL, SUM, DRUG_en2) %>%
+  mutate(RED = (SUM- TOTAL)/TOTAL * 100)%>%
+  ggplot(aes(TOTAL, RED))+
+  geom_point()+
+  facet_grid(rows = vars(DRUG_en2),
+             cols = vars(YEAR_str),
+             scales = "free")
+```
+
+
+
+```{r}
+df_lax_dem_imp <- df_lax_dem %>%
+  group_by(COST_code, DRUG_name, YEAR_str, SHEET) %>%
+  mutate(N_na = sum(!is.na(VALUE)),
+         SUM = sum(VALUE, na.rm = TRUE)) %>%
+  mutate(VALUE =  case_when( TOTAL == SUM & is.na(VALUE) ~ 0,
+                             
+                             (YEAR_str %in% c("2014", "2015") & N_na == 37) |
+                               (!YEAR_str %in% c("2014", "2015") & N_na == 41) ~ TOTAL-SUM,
+                             .default = VALUE)) %>%
+  ungroup()
+```
+
+```{r}
+df_lax_dem_imp %>% filter(is.na(VALUE)) %>% nrow()
+```
+```{r}
+# how many products have full breakdowns?
+
+df_lax_dem_imp %>%
+  filter((YEAR_str %in% c("2014", "2015") & N_na == 38) |
+                               (!YEAR_str %in% c("2014", "2015") & N_na == 42)) %>%
+  distinct(YEAR_str, SHEET, DRUG_name, .keep_all = TRUE) %>%
+  ungroup() %>%
+  count(YEAR_str, SHEET, ING)
+```
+
+
+```{r}
+df_lax_dem_imp %>%
+  filter((YEAR_str %in% c("2014", "2015") & N_na == 38) |
+                               (!YEAR_str %in% c("2014", "2015") & N_na == 42)) 
+  
+```
+
+
+```{r}
+df_lax_dem_imp %>%
+  filter((YEAR_str %in% c("2014", "2015") & N_na == 38) |
+                               (!YEAR_str %in% c("2014", "2015") & N_na == 42)) %>%
+  distinct(YEAR_str, SHEET, DRUG_name, .keep_all = TRUE) %>%
+  ungroup() %>%
+  count(YEAR_str, SHEET, ING, UNIT_ndb)
+```
+
+```{r}
+df_lax_dem_imp %>%
+    count(UNIT_ndb)
+```
+
+
+```{r}
+# rows patch for NA values in UNIT_ndb
+
+df_unit_patch <- df_lax_dem_imp %>%
+  ungroup() %>%
+  filter(!is.na(UNIT_ndb)) %>%
+  distinct(COST_code, UNIT_ndb) %>%
+  rename(UNIT_en = "UNIT_ndb")
+
+df_unit_patch
+```
+
+
+```{r}
+df_lax_dem_imp %>%
+  mutate(UNIT_en = UNIT_ndb) %>%
+  ungroup() %>%
+  rows_patch(y = df_unit_patch,
+             by = "COST_code") %>%
+  count(UNIT_ndb, UNIT_en)
+```
+
+```{r}
+df_lax_dem_imp %>%
+  mutate(UNIT_en = UNIT_ndb) %>%
+  rows_patch(y = df_unit_patch,
+             by = "COST_code") %>%
+  filter(is.na(UNIT_en)) %>%
+  distinct(DRUG_name, UNIT)
+```
+
+```{r}
+df_lax_dem_imp <- df_lax_dem_imp %>%
+  mutate(UNIT_en = UNIT_ndb) %>%
+  ungroup() %>%
+  rows_patch(y = df_unit_patch,
+             by = "COST_code")
+```
+
+
+```{r}
+df_lax_dem_imp <- df_lax_dem_imp %>%
+  mutate(UNIT_en = case_when(is.na(UNIT_en) & str_detect(DRUG_name, "錠") ~ "錠",
+                   is.na(UNIT_en) & str_detect(DRUG_name, "カプセル") ~ "カプセル",
+                   is.na(UNIT_en) & str_detect(DRUG_name, "末") ~ "ｇ",
+                   .default = UNIT_en
+                   ))
+```
+
+```{r}
+df_lax_dem_imp %>%
+  distinct(UNIT_en)
+```
+
+```{r}
+# convert to English
+
+df_lax_dem_imp <- df_lax_dem_imp %>%
+  mutate(UNIT_en_ori = UNIT_en) %>%
+  mutate(UNIT_en = case_when(UNIT_en == "錠" ~ "tablet",
+                             UNIT_en == "カプセル" ~ "capsule",
+                             UNIT_en == "包" ~ "pack",
+                             .default = stri_trans_general(UNIT_en, "Fullwidth-Halfwidth") %>%
+                               str_to_lower()
+                             ))
+```
+
+
+```{r}
+df_lax_dem_imp %>%
+  distinct(UNIT_en)
+```
+
+
+```{r}
+levels_year <- df_lax_dem %>%
+  distinct(YEAR_str) %>%
+  pull(YEAR_str)
+```
+
+```{r}
+levels_drug_en2 <- df_lax_dem %>%
+  distinct(DRUG_en2) %>%
+  pull(DRUG_en2)
+
+levels_drug_en2
+```
+
+```{r}
+levels_drug_en2_new <- c(levels_drug_en2[1:3],
+                                              levels_drug_en2[5],
+                                              levels_drug_en2[10],
+                                              levels_drug_en2[4],
+                                              levels_drug_en2[6:9]
+                                              )
+```
+
+
+```{r}
+df_lax_dem_imp <- df_lax_dem_imp %>%
+  mutate(DRUG_en2 = factor(DRUG_en2, levels = levels_drug_en2_new))
+```
+
+
+```{r}
+df_lax_dem_imp %>%
+    filter(DRUG_en2 == levels_drug_en2[1] & UNIT_en == "tablet")  %>%
+  filter(SEX == "M") %>%
+       filter((YEAR_str %in% c("2014", "2015") & N_na == 38) |
+                               (!YEAR_str %in% c("2014", "2015") & N_na == 42)) %>%
+    
+    group_by(YEAR_str, SHEET, DRUG_name) %>%
+    mutate(PCT = VALUE/sum(VALUE)) %>%
+    ggplot(aes(AGE, PCT, group = DRUG_name, colour = DRUG_name))+
+    geom_line(linewidth = 0.3)+
+    facet_grid(row = vars(SHEET),
+                cols = vars(YEAR_str))+
+    theme_classic()+
+    theme(legend.position = "none")
+```
+
+```{r}
+levels_unit_en <- df_lax_dem_imp %>%
+  distinct(UNIT_en) %>%
+  pull(UNIT_en)
+
+levels_unit_en
+```
+
+```{r}
+df_lax_unit <- df_lax_dem_imp %>%
+  distinct(DRUG_en2, UNIT_en) %>%
+  arrange(DRUG_en2)
+
+df_lax_unit
+```
+
+
+```{r}
+ df_lax_dem_imp %>%
+    filter(DRUG_en2 == levels_drug_en2[1] & UNIT_en == levels_unit_en[1])  %>%
+
+       filter((YEAR_str %in% c("2014", "2015") & N_na == 38) |
+                               (!YEAR_str %in% c("2014", "2015") & N_na == 42)) %>%
+    
+    group_by(YEAR_str, SHEET, DRUG_name) %>%
+    mutate(PCT = VALUE/sum(VALUE) * 100) %>%
+    ggplot(aes(AGE, PCT, group = DRUG_name, colour = DRUG_name))+
+    geom_line(linewidth = 0.3)+
+    facet_nested(YEAR_str ~ SHEET + SEX )+
+    theme_classic()+
+    theme(legend.position = "none")
+```
+
+```{r}
+plot_prop_sheet <-  function(lax, unit){
+  
+  df <- df_lax_dem_imp %>%
+    filter(DRUG_en2 == lax & UNIT_en == unit)  %>%
+
+       filter((YEAR_str %in% c("2014", "2015") & N_na == 38) |
+                               (!YEAR_str %in% c("2014", "2015") & N_na == 42))
+  
+  if (nrow(df) != 0){
+  
+    df_med <- df %>%
+    group_by(YEAR_str, SHEET, DRUG_name) %>%
+    mutate(PCT = VALUE/sum(VALUE) * 100) %>%
+      group_by(YEAR_str, SHEET, SEX, AGE, DRUG_en2) %>%
+      summarise(PCT_med = median(PCT))
+    
+    
+  p <- df %>%
+    group_by(YEAR_str, SHEET, DRUG_name) %>%
+    mutate(PCT = VALUE/sum(VALUE) * 100) %>%
+    ggplot(aes(AGE, PCT, group = DRUG_name, colour = DRUG_name))+
+    geom_line(linewidth = 0.3)+
+    
+    geom_line(data = df_med,
+              aes(AGE, PCT_med, group = DRUG_en2),
+              linewidth = 0.3,
+              colour = "black",
+              inherit.aes = FALSE,
+              linetype = 3)+
+    
+    facet_nested(YEAR_str ~ SHEET + SEX )+
+    labs(title = paste0(lax, " ",unit))+
+    theme_classic()+
+    theme(strip.background = element_blank(),
+          legend.position = "none")
+  }
+  
+  
+  else{
+    
+      p <- df %>% ggplot()+
+    labs(title = paste0(lax, " ",unit))+
+    theme_classic()+
+    theme(strip.background = element_blank(),
+          legend.position = "none")
+  }
+  
+  }
+```
+
+
+```{r}
+df_lax_unit_old <- df_lax_unit %>%
+  filter(DRUG_en2 %in% levels_drug_en2_new[1:4])
+
+df_lax_unit_old
+```
+
+
+```{r}
+list_p_sheet <- purrr::map2(df_lax_unit$DRUG_en2,
+                          df_lax_unit$UNIT_en,
+                           function(x, y){
+                            
+                            p <- plot_prop_sheet(x, y)
+                            
+                            return(p)
+                          })
+```
+
+```{r}
+for (i in 1:length(list_p_sheet)){
+  print(list_p_sheet[[i]])
+}
+```
+
+
+
+```{r}
+plot_ratio_sheet <-  function(lax, unit){
+  
+  df <- df_lax_dem_imp %>%
+    filter(DRUG_en2 == lax & UNIT_en == unit)  %>%
+
+       filter((YEAR_str %in% c("2014", "2015") & N_na < 38) |
+                               (!YEAR_str %in% c("2014", "2015") & N_na < 42))
+  
+  if (nrow(df) != 0){
+  
+ #   df_med <- df %>%
+#    group_by(YEAR_str, SHEET, DRUG_name) %>%
+#    mutate(PCT = VALUE/sum(VALUE) * 100) %>%
+#      group_by(YEAR_str, SHEET, SEX, AGE, DRUG_en2) %>%
+#      summarise(PCT_med = median(PCT))
+    
+    
+  p <- df %>%
+    group_by(YEAR_str, SHEET, DRUG_name) %>%
+    filter(!is.na(VALUE)) %>%
+    mutate(PCT = VALUE/TOTAL * 100) %>%
+    ggplot(aes(AGE, PCT, group = DRUG_name, colour = DRUG_name))+
+    geom_line(linewidth = 0.3)+
+    
+  #  geom_line(data = df_med,
+  #            aes(AGE, PCT_med, group = DRUG_en2),
+  #            linewidth = 0.3,
+  #            colour = "black",
+  #            inherit.aes = FALSE,
+  #            linetype = 3)+
+    
+    facet_nested(YEAR_str ~ SHEET + SEX )+
+    labs(title = paste0(lax, " ",unit))+
+    theme_classic()+
+    theme(strip.background = element_blank(),
+          legend.position = "none")
+  }
+  
+  
+  else{
+    
+      p <- df %>% ggplot()+
+    labs(title = paste0(lax, " ",unit))+
+    theme_classic()+
+    theme(strip.background = element_blank(),
+          legend.position = "none")
+  }
+  
+  }
+```
+
+
+```{r}
+list_p_ratio <- purrr::map2(df_lax_unit$DRUG_en2,
+                          df_lax_unit$UNIT_en,
+                           function(x, y){
+                            
+                            p <- plot_ratio_sheet(x, y)
+                            
+                            return(p)
+                          })
+```
+
+```{r}
+plot_ratio_sheet(df_lax_unit$DRUG_en2[1],
+                 df_lax_unit$UNIT_en[1]) %>%
+  print()
+```
+
+
+```{r}
+
+df_lax_dem_imp %>%
+    filter(DRUG_en2 == df_lax_unit$DRUG_en2[1] & UNIT_en ==  df_lax_unit$UNIT_en[1])  %>%
+
+       filter((YEAR_str %in% c("2014", "2015") & N_na < 38) |
+                               (!YEAR_str %in% c("2014", "2015") & N_na < 42)) %>% 
+      group_by(YEAR_str, SHEET, DRUG_name) %>%
+  
+  mutate(PCT = VALUE/TOTAL * 100) %>%
+    filter(!is.na(PCT)) %>%
+  slice_max(PCT, n = 1) %>% 
+ select(SHEET, DRUG_name, AGE, SEX, YEAR_str, PCT) %>% View()
+    
+```
+
+```{r}
+
+```
+
+
+```{r}
+
+```
+
+
+```{r}
+for (i in 1:length(list_p_ratio)){
+  print(list_p_ratio[[i]])
+}
+```
+
+
+
+```{r}
+df_lax_dem_imp %>%
+  filter(DRUG_en2 %in% "Lubiprostone") %>%
+  group_by(YEAR_str, SHEET, DRUG_name) %>%
+  summarise(N_ori = n(),
+            N_na = sum(!is.na(VALUE)))
+```
+
+```{r}
+df_lax_dem_imp %>%
+  filter(DRUG_en2 %in% "Lubiprostone") %>%
+  group_by(YEAR_str, SHEET, DRUG_name) %>%
+  filter(!is.na(VALUE)) %>%
+  summarise(n())
+```
+
+
+
+```{r}
+plot_prop_new <-  function(lax, unit){
+  p <- df_lax_dem_imp %>%
+    filter(DRUG_en2 == lax & UNIT_en == unit)  %>%
+
+       filter((YEAR_str %in% c("2014", "2015") & N_na == 38) |
+                               (!YEAR_str %in% c("2014", "2015") & N_na == 42)) %>%
+    
+    group_by(YEAR_str, SHEET, DRUG_name) %>%
+    mutate(PCT = VALUE/sum(VALUE) * 100) %>%
+    ggplot(aes(AGE, PCT, group = DRUG_name, colour = DRUG_name))+
+    geom_line(linewidth = 0.3)+
+    facet_nested(YEAR_str ~ SHEET + SEX )+
+    labs(title = paste0(lax, " ",unit))+
+    theme_classic()+
+    theme(strip.background = element_blank(),
+          legend.position = "none")
+  }
+```
+
+```{r}
+list_p_mgo <- purrr::map2(rep(levels_drug_en2[1], length(levels_unit_en)),
+                          levels_unit_en, function(x, y){
+                            
+                            p <- plot_prop_sheet(x, y)
+                            
+                            return(p)
+                          })
+```
+
+```{r}
+for (i in 2014:2024 %>% as.character()){
+  
+ p <- df_lax_dem_imp %>%
+    filter(DRUG_en2 == levels_drug_en2[1] & UNIT_en == levels_unit_en[1] &
+             YEAR_str == i)  %>%
+
+       filter((YEAR_str %in% c("2014", "2015") & N_na == 38) |
+                               (!YEAR_str %in% c("2014", "2015") & N_na == 42)) %>%
+    
+    group_by(YEAR_str, SHEET, DRUG_name) %>%
+    mutate(PCT = VALUE/sum(VALUE)) %>%
+    ggplot(aes(AGE, PCT, group = DRUG_name, colour = DRUG_name))+
+    geom_line(linewidth = 0.3)+
+    facet_grid(row = vars(SHEET),
+                cols = vars(SEX))+
+    theme_classic()+
+    theme(legend.position = "none")
+  
+ print(p)
+ 
+}
+```
+
+
+
+```{r}
+df_lax_dem_imp %>%
+    filter(DRUG_en2 == levels_drug_en2[1] & UNIT_en == "g")  %>%
+  filter(SEX == "M") %>%
+       filter((YEAR_str %in% c("2014", "2015") & N_na == 38) |
+                               (!YEAR_str %in% c("2014", "2015") & N_na == 42)) %>%
+    
+    group_by(YEAR_str, SHEET, DRUG_name) %>%
+    mutate(PCT = VALUE/sum(VALUE)) %>%
+    ggplot(aes(AGE, PCT, group = DRUG_name, colour = DRUG_name))+
+    geom_line(linewidth = 0.3)+
+    facet_grid(row = vars(SHEET),
+                cols = vars(YEAR_str))+
+    theme_classic()+
+    theme(legend.position = "none")
+```
+```{r}
+df_lax_dem_imp %>%
+    filter(DRUG_en2 == levels_drug_en2[4])  %>%
+  filter(SEX == "M") 
+```
+
+```{r}
+df_lax_dem_imp %>%
+    filter(DRUG_en2 == levels_drug_en2[4])  %>%
+  filter(SEX == "M") %>%
+#       filter((YEAR_str %in% c("2014", "2015") & N_na == 38) |
+#                               (!YEAR_str %in% c("2014", "2015") & N_na == 42)) %>%
+    mutate(VALUE = replace_na(VALUE, 0)) %>%
+    group_by(YEAR_str, SHEET, DRUG_name) %>%
+    mutate(PCT = VALUE/sum(VALUE))
+```
+
+
+```{r}
+df_lax_dem_imp %>%
+    filter(DRUG_en2 == levels_drug_en2[4])  %>%
+  View()
+```
+
+
+```{r}
+df_lax_dem_imp %>%
+    filter(DRUG_en2 == levels_drug_en2[4])  %>%
+  filter(str_detect(DRUG_name, "アミティーザカプセル２４μｇ")) %>%
+  
+  filter(SEX == "M") %>%
+#       filter((YEAR_str %in% c("2014", "2015") & N_na == 38) |
+#                               (!YEAR_str %in% c("2014", "2015") & N_na == 42)) %>%
+        mutate(VALUE = replace_na(VALUE, 0)) %>%
+    group_by(YEAR_str, SHEET, DRUG_name) %>%
+    mutate(PCT = VALUE/sum(VALUE)) %>%
+    ggplot(aes(AGE, PCT, group = SHEET, colour = SHEET))+
+    geom_line(linewidth = 0.3)+
+    facet_wrap2(vars(YEAR_str))+
+    theme_classic()
+```
+
+
+
+```{r}
+# each
+
+list_p1 <- purrr::map(levels_drug_en2[1:3], function(lax){
+  
+  df_lax_dem_imp %>%
+    filter(DRUG_en2 == lax) %>%
+      filter((YEAR_str %in% c("2014", "2015") & N_na == 38) |
+                               (!YEAR_str %in% c("2014", "2015") & N_na == 42)) %>%
+    
+    group_by(YEAR_str, SHEET, DRUG_name) %>%
+    mutate(PCT = VALUE/sum(VALUE)) %>%
+    ggplot(aes(AGE, PCT, group = DRUG_name, colour = DRUG_name))+
+    geom_line(linewidth = 0.3)+
+    facet_grid(row = vars(SHEET),
+                cols = vars(YEAR_str))+
+    theme_classic()+
+    theme(legend.position = "none")
+  
+})
+```
+
+```{r}
+for (i in 1:length(list_p1)){
+  
+  print(list_p1[[i]])
+  
+} 
+```
+
+
+```{r}
+df_lax_dem_imp %>%
+  filter((YEAR_str %in% c("2014", "2015") & N_na == 38) |
+                               (!YEAR_str %in% c("2014", "2015") & N_na == 42)) %>%
+  distinct(YEAR_str, SHEET, DRUG_name, .keep_all = TRUE) %>%
+  ungroup() %>%
+  count(YEAR_str, SHEET, ING, UNIT_ndb)
+```
+
+
+
+```{r}
+fct_age_1 <- df_oral_dem_1_long %>% distinct(AGE) %>% pull(AGE)
+
+fct_age_1
+
+length(fct_age_1)
+```
+
+
+```{r}
+# check age 39
+
+df_oral_dem_2_long %>% distinct(AGE) %>% pull(AGE)
+
+```
+
+# format age in dem 3-9
+# change "90_94" "95_99" "100_" to "90_" to be consisent with 12 
+
+```{r}
+df_oral_dem_2_long <- df_oral_dem_2_long %>% 
+  mutate(AGE = fct_other(AGE,
+                         keep = as.character(fct_age_1[1:18]),
+                         other_level = "90-"))
+```
+
+```{r}
+df_oral_dem_2_long <- df_oral_dem_2_long %>% 
+  mutate(AGE = fct_other(AGE,
+                         keep = as.character(fct_age_1[1:18]),
+                         other_level = "90-"))
+```
+
+
+```{r}
+df_lax_dem <- 
+  mutate(AGE = factor(AGE, levels = fct_age_1)) %>%
+  mutate(SEX = case_when(SEX == "M" ~ "Male",
+                         SEX == "F" ~ "Female")) %>%
+  mutate(SEX = factor(SEX, levels = c("Male", "Female"))) %>%
+  mutate(across(c(TOTAL, VALUE), ~ na_if(.x, "-"))) %>%
+  mutate(across(c(TOTAL, VALUE, COST_per), ~ as.numeric(.x)))
+```
+
+```{r}
+df_lax_dem %>% filter(is.na(TOTAL)) %>% pull(DRUG_name) %>% head()
+```
+
+
+```{r}
+df_lax_dem %>% filter(is.na(TOTAL)) %>% View()
+```
+
+# prf
+
+```{r}
+df_prf <- rnaturalearth::ne_states("japan") %>% 
+  as_tibble() %>%
+  select(iso_3166_2, name_ja, name_en) %>%
+  rename(PRF_jp = "name_ja",
+         PRF= "name_en") %>%
+  arrange(iso_3166_2)
+```
+
+```{r}
+df_prf <- df_prf %>%
+  mutate(PRF = str_remove(PRF, "Prefecture")) %>%
+  mutate(PRF = str_trim(PRF, side = "both")) %>%
+  mutate(PRF = str_replace_all(PRF, "Ō", "O")) %>%
+  mutate(PRF = str_replace_all(PRF, "ō", "o"))
+```
+
+
+```{r}
+df_lax_prf <- df_oral_prf_1_long %>%
+  bind_rows(df_oral_prf_2_long) %>%
+  mutate(across(c(TOTAL, VALUE), ~ replace_na(.x, 0))) %>%
+  mutate(across(c(TOTAL, VALUE, COST_per), ~ as.numeric(.x))) %>%
+  rename(PRF_jp = "PRF")
+```
+
+
+```{r}
+df_lax_prf <- df_lax_prf %>%
+  left_join(df_prf,
+            by = join_by(PRF_jp))
+```
+
+```{r}
+prf_levels <- df_lax_prf %>%
+  distinct(iso_3166_2, PRF) %>%
+  arrange(iso_3166_2) %>%
+  pull(PRF)
+
+prf_levels 
+```
+
+
+
+
+```{r}
+# define region
+
+hokkaido <- c("JP-01")
+
+tohoku <- c(paste0("JP-0", as.character(2:7)))
+
+kanto <- c(paste0("JP-0", as.character(8:9)), 
+           paste0("JP-", as.character(10:14)))
+
+chubu <- c(paste0("JP-", as.character(15:24)))
+
+kinki <- c(paste0("JP-", as.character(25:30)))
+
+chugoku <- c(paste0("JP-", as.character(31:35)))
+
+shikoku <- c(paste0("JP-", as.character(36:39)))
+
+kyusyu_okinawa <- c(paste0("JP-", as.character(40:47)))
+
+```
+
+
+```{r}
+reg_levels <- c("Hokkaido",
+                "Tohoku",
+                "Kanto",
+                "Chubu",
+                "Kansai",
+                "Chugoku",
+                "Shikoku",
+                "Kyusyu\nOkinawa")
+```
+
+```{r}
+df_prf <- df_prf %>%
+  mutate(REG = case_when(iso_3166_2 %in% hokkaido ~ "Hokkaido",
+                         iso_3166_2 %in% tohoku ~ "Tohoku",
+                         iso_3166_2 %in% kanto ~ "Kanto",
+                         iso_3166_2 %in% chubu ~ "Chubu",
+                         iso_3166_2 %in% kinki ~ "Kansai",
+                         iso_3166_2 %in% chugoku ~ "Chugoku",
+                         iso_3166_2 %in% shikoku ~ "Shikoku",
+                         iso_3166_2 %in% kyusyu_okinawa ~ "Kyusyu\nOkinawa")) %>%
+  mutate(REG = factor(REG, levels = reg_levels)) %>%
+  mutate(PRF = factor(PRF, levels = prf_levels))
+```
+
+
+```{r}
+df_pop_prf <- df_pop_prf %>%
+  left_join(df_prf %>% select(iso_3166_2, PRF_jp, REG) %>% distinct(iso_3166_2, PRF_jp, REG),
+            by = join_by(PRF_jp)) %>%
+  rename(POP = "ALL_total")
+```
+
+```{r}
+df_lax_prf <- df_lax_prf %>%
+  left_join(df_prf %>% select(iso_3166_2, REG) %>% distinct(iso_3166_2, REG),
+            by = join_by(iso_3166_2)) %>%
+  mutate(PRF = factor(PRF, levels = prf_levels))
+```
+
+
+
+
+# format df_pop_dem
+
+```{r}
+df_pop_dem_cat <- df_pop_dem %>%
+  filter(AGE != "total") %>%
+  mutate(AGE= str_remove(AGE, "_")) %>%
+  mutate(AGE = as.numeric(AGE))
+```
+
+
+```{r}
+df_pop_dem_cat <- df_pop_dem_cat %>%
+  mutate(AGE_cat = case_when(AGE %in% 0:4 ~ "0-4",
+                             AGE %in% 5:9 ~ "5-9",
+                             AGE %in% 11:14 ~ "11-19",
+                             AGE %in% 15:19 ~ "15-19",
+                             AGE %in% 20:24 ~ "20-24",
+                             AGE %in% 25:29 ~ "25-29",
+                             AGE %in% 30:34 ~ "30-34",
+                             AGE %in% 35:39 ~ "35-39",
+                             AGE %in% 40:44 ~ "40-44",
+                             AGE %in% 45:49 ~ "45-49",
+                             AGE %in% 50:54 ~ "50-54",
+                             AGE %in% 55:59 ~ "55-59",
+                             AGE %in% 60:64 ~ "60-64",
+                             AGE %in% 65:69 ~ "65-69",
+                             AGE %in% 70:74 ~ "70-74",
+                             AGE %in% 75:79 ~ "75-79",
+                             AGE %in% 80:84 ~ "80-84",
+                             AGE %in% 85:89 ~ "85-89",
+                             AGE >= 90 ~ "90-"
+                             ))
+```
+
+
+```{r}
+df_pop_dem_long <- df_pop_dem_cat %>%
+  select(YEAR, AGE_cat, ALL_total, ALL_m, ALL_f) %>%
+  rename(Male = "ALL_m",
+         Female = "ALL_f") %>%
+  pivot_longer(cols = c(Male, Female),
+               names_to = "SEX",
+               values_to = "POP")
+```
+
+```{r}
+df_pop_sa <- df_pop_dem_long %>%
+  group_by(YEAR, AGE_cat, SEX) %>%
+  summarise(POP = sum(POP)) %>%
+  ungroup() %>%
+  rename(AGE = "AGE_cat") %>%
+  mutate(POP = POP/10^3) %>%
+  ungroup()
+```
+
+
+
+# add English names
+
+```{r}
+df_lax_dem %>% count(ING)
+```
+
+
+```{r}
+df_lax_dem %>% filter(str_detect(ING, "センナ・センナ実")) %>% count(DRUG_name)
+```
+
+
+```{r}
+
+bwl_prep <- c("モビプレップ", "ニフレック", "サルプレップ", "マグコロールＰ", "ビジクリア","ピコプレップ")
+
+
+bwl_prep <- paste0(bwl_prep, collapse = "|")
+
+df_lax_dem %>% filter(str_detect(DRUG_name, bwl_prep)) %>% count(DRUG_name)
+
+df_lax_dem %>% filter(str_detect(DRUG_name, bwl_prep)) %>% count(DRUG_name, ING) %>% View()
+```
+
+
+```{r}
+df_lax_dem %>%
+  filter(str_detect(ING, "ピコスルファート")) %>% count(DRUG_name)
+```
+
+
+```{r}
+df_lax_dem %>%
+  filter(str_detect(ING, "ピコスルファート")) %>%
+  count(ING)
+```
+
+```{r}
+df_lax_dem %>%
+  filter(str_detect(ING, "ピコスルファート") & !str_detect(ING, "酸化マグネシウム")) %>%
+  count(ING, YEAR_str)
+```
+
+
+```{r}
+df_lax_dem %>%
+  filter(is.na(ING)) %>%
+  count(DRUG_name)
+```
+```{r}
+df_lax_dem %>%
+  count(ING)
+```
+
+
+
+```{r}
+add_drug_en <- function(x){
+  x %>%
+    mutate(DRUG_en = case_when(str_detect(DRUG_name, "アミティーザ") ~ "Lubiprostone",
+                             str_detect(DRUG_name, "グーフィス") ~ "Elobixibat",
+                             str_detect(DRUG_name, "モビコール") ~ "Macrogol",
+                             str_detect(DRUG_name, "リンゼス") ~ "Linaclotide",
+                             ING == "酸化マグネシウム" ~ "Magnesium oxide",
+                             ING == "センノシド" ~ "Sennoside",
+                             ING == "ピコスルファートナトリウム水和物" ~ "Sodium picosulfate",
+                             ING == "ラクツロース" ~ "Lactulose",
+                             str_detect(DRUG_name, "スインプロイク") ~ "Naldemedine tosilate",
+                             .default = NA)) %>%
+    
+    mutate(DRUG_en_b = case_when(str_detect(DRUG_name, "アミティーザ") ~ "Lubiprostone",
+                             str_detect(DRUG_name, "グーフィス") ~ "Elobixibat",
+                             str_detect(DRUG_name, "モビコール") ~ "Macrogol",
+                             str_detect(DRUG_name, "リンゼス") ~ "Linaclotide",
+                             ING == "酸化マグネシウム" ~ "Magnesium oxide",
+                             ING %in% c("センノシド",
+                                        "センナエキス",
+                                        "センナ・センナ実") ~ "Senna",
+                             ING == "ピコスルファートナトリウム水和物" ~ "Sodium picosulfate",
+                             ING == "ラクツロース" ~ "Lactulose",
+                             str_detect(DRUG_name, "スインプロイク") ~ "Naldemedine tosilate",
+                             .default = NA)) %>%
+    mutate(DRUG_prep = case_when(str_detect(DRUG_name, bwl_prep) ~ str_remove(DRUG_name, "配合内用.+")))
+  }
+```
+
+
+# add dose
+
+```{r}
+df_lax_dem %>%
+  mutate(DOSE = stri_trans_general(DOSE, "Fullwidth-Halfwidth")) %>%
+  count(DOSE)
+```
+
+
+```{r}
+add_dose_unit <- function(x){
+  x %>%
+    mutate(DOSE = stri_trans_general(DOSE, "Fullwidth-Halfwidth")) %>%
+    mutate(PCNT = str_extract(DOSE, "^[^\\%]+(?=\\%)")) %>%
+    mutate(DOSE = str_remove(DOSE, "^[^\\%]+\\%")) %>%
+    mutate(DOSE_UNIT = str_extract(DOSE, ".+[g|mg|mL|μg]")) %>%
+    mutate(UNIT = str_extract(DOSE_UNIT, "g|mg|mL|μg")) %>%
+    mutate(DOSE = str_remove(DOSE_UNIT, "g|mg|mL|μg")) %>%
+    mutate(DOSE = as.numeric(DOSE))
+    }
+```
+
+```{r}
+df_lax_dem <- df_lax_dem %>%
+  add_drug_en() %>%
+  add_dose_unit()
+```
+
+```{r}
+df_lax_prf <- df_lax_prf %>%
+  add_drug_en() %>%
+  add_dose_unit()
+```
+
+# check 
+
+```{r}
+df_lax_dem %>%
+  count(DRUG_en, DOSE, UNIT, UNIT_ndb)
+```
+
+```{r}
+df_lax_dem %>% filter(DRUG_en == "Magnesium oxide" & is.na(DOSE))
+```
+
+```{r}
+df_lax_prf %>% filter(DRUG_name == "スインプロイク")
+```
+
+#saveRDS
+
+```{r}
+saveRDS(df_lax_dem, "../df/lax/format/df_lax_dem.RDS")
+```
+
+```{r}
+saveRDS(df_lax_prf, "../df/lax/format/df_lax_prf.RDS")
+```
+
+```{r}
+saveRDS(df_pop_sa, "../df/lax/format/df_pop_sa.RDS")
+```
+
+```{r}
+saveRDS(df_pop_prf, "../df/lax/format/df_pop_prf.RDS")
+```
+
+
+# end of run
+

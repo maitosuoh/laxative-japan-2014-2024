@@ -1,0 +1,727 @@
+---
+title: "Laxative"
+output: html_document
+date: "2026-04-17"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+library(tidyverse)
+library(readxl)
+library(openxlsx)
+
+library(rnaturalearth)
+
+library(stringi)
+library(sf)
+
+library(ggh4x)
+
+library(missForest)
+```
+
+
+```{r}
+# make df folder
+
+dir.create("../df/lax/impute", showWarnings = TRUE, recursive = FALSE, mode = "0777")
+```
+
+
+# read files
+
+```{r}
+file_allo <- list.files("../df/lax/allo") %>% str_remove("\\.RDS")
+
+file_allo
+```
+
+
+```{r}
+path_allo <- list.files("../df/lax/allo",
+                        full.names = TRUE) 
+
+path_allo
+```
+
+```{r}
+# format drug formulation
+
+list_df_allo <- purrr::map(path_allo, function(x){
+  
+  df <- readRDS(x)
+  
+  df <- df %>%
+    mutate(VALUE_allo = case_when(!is.na(VALUE) ~ VALUE,
+                             !is.na(ALLO_3.3) ~ ALLO_3.3,
+                             .default = NA)) %>%
+    mutate(IO = case_when(SHEET == "inpt" ~ "in",
+                          .default = "out"))
+  
+  df <- df %>%
+    mutate(UNIT_en2 = case_when(# DRUG_en2 == "Sennoside" & UNIT_en %in% c("g", "ml") ~ "g/ml",
+                                DRUG_en2 == "Sodium picosulfate" & UNIT_en %in% c("g", "ml") ~ "g/ml",
+                                DRUG_en2 == "Sodium picosulfate" & UNIT_en %in% c("tablet",	"capsule") ~ "tablet/capsule",
+                                DRUG_en2 == "Lactulose (old)" & UNIT_en %in% c("g", "ml") ~ "g/ml",
+                                .default = UNIT_en
+                                ))
+
+  # ラグノスＮＦ経口ゼリー分包１２ｇ　５４．１６７％ change this to lactulose new
+  
+    df <- df %>%
+    mutate(DRUG_en2 = case_when(DRUG_name == "ラクツロース５４．１６７％１２ｇゼリー" ~ "Lactulose (new)", 
+                                .default = DRUG_en2
+                                ))
+  
+  
+})
+```
+
+```{r}
+for (i in 1:length(list_df_allo )){
+  
+  assign(file_allo[i], list_df_allo[[i]])
+  
+}
+```
+
+
+```{r}
+df_lax_dem_1 %>%
+  distinct(DRUG_en2, UNIT_en) %>%
+  arrange(DRUG_en2)
+```
+
+```{r}
+df_lax_dem_2 %>%
+  distinct(DRUG_en2, UNIT_en) %>%
+  arrange(DRUG_en2)
+```
+
+```{r}
+df_lax_dem_1 %>%
+  group_by(YEAR_str, SHEET, DRUG_en2, UNIT_en) %>%
+  filter(!is.na(VALUE_allo)) %>%
+  filter(n() ==38) %>%
+  distinct(DRUG_en2, UNIT_en)
+```
+
+```{r}
+df_lax_dem_1 %>%
+  filter(DRUG_en2 == "Sennoside" & UNIT_en == "tablet") %>% View()
+```
+
+
+```{r}
+df_lax_dem_1 %>%
+  filter(DRUG_en2 == "Sennoside" & UNIT_en == "tablet") %>% 
+  group_by(YEAR_str, SHEET, DRUG_name, UNIT_en) %>%
+  filter(!is.na(VALUE_allo)) %>%
+  filter(n() ==38)
+```
+
+
+```{r}
+# get imputation
+
+df_lax_dem_1_prop <- df_lax_dem_1 %>%
+  group_by(YEAR_str, SHEET, DRUG_name, UNIT_en2) %>%
+  filter(!is.na(VALUE_allo)) %>%
+  filter(n() ==38) %>%
+  mutate(PROP = VALUE_allo/TOTAL) %>%
+  group_by(YEAR_str, IO, DRUG_en2, UNIT_en2, AGE, SEX) %>%
+  summarise(PROP_med = median(PROP)) %>%
+  ungroup() %>%
+  mutate(ID = str_c(YEAR_str, IO, DRUG_en2, UNIT_en2, SEX, AGE, sep = "_"))
+
+df_lax_dem_1_prop
+```
+
+```{r}
+df_lax_dem_1_prop %>% View()
+```
+
+```{r}
+df_lax_dem_1_imp <- df_lax_dem_1 %>%
+  mutate(ID = str_c(YEAR_str, IO, DRUG_en2, UNIT_en2, SEX, AGE, sep = "_")) %>%
+  left_join(df_lax_dem_1_prop %>%
+              select(PROP_med, ID),
+            by = join_by(ID)) %>%
+  mutate(PROP_imp = case_when(is.na(VALUE_allo) ~ PROP_med,
+                              .default = NA)) %>%
+  group_by(YEAR_str, SHEET, DRUG_name) %>%
+  mutate(RATIO = PROP_imp/sum(PROP_imp, na.rm = TRUE)) %>%
+  mutate(VALUE_imp = case_when(!is.na(VALUE_allo) ~ VALUE_allo,
+                               .default = (TOTAL - SUM_rm)  * RATIO))
+
+```
+
+
+
+```{r}
+# TOTAL and VALUEs are all NA
+
+df_lax_dem_1_imp %>%
+  filter(is.na(VALUE_imp)) %>%
+  filter(!is.na(TOTAL)) %>%
+  View()
+
+# no remaining
+```
+
+# dem 2
+
+```{r}
+df_lax_dem_2 %>%
+  distinct(DRUG_en2, UNIT_en)
+```
+
+
+
+```{r}
+# get imputation
+
+df_lax_dem_2_prop <- df_lax_dem_2 %>%
+  group_by(YEAR_str, SHEET, DRUG_name, UNIT_en2) %>%
+  filter(!is.na(VALUE_allo)) %>%
+  filter(n() == 42) %>%
+  mutate(PROP = VALUE_allo/TOTAL) %>%
+  group_by(YEAR_str, IO, DRUG_en2, UNIT_en2, AGE, SEX) %>%
+  summarise(PROP_med = median(PROP)) %>%
+  ungroup() %>%
+  mutate(ID = str_c(YEAR_str, IO, DRUG_en2, UNIT_en2, SEX, AGE, sep = "_"))
+
+df_lax_dem_2_prop
+```
+
+```{r}
+df_lax_dem_2_prop %>% View()
+```
+
+```{r}
+df_lax_dem_2 %>%
+    filter(DRUG_en2 == "Lactulose (new)" & YEAR_str == "2023" & IO == "in") %>% View()
+```
+
+
+```{r}
+df_lax_dem_2_prop %>% 
+  filter(DRUG_en2 == "Lactulose (new)" & YEAR_str == "2023") %>%
+  View()
+```
+
+
+```{r}
+df_lax_dem_2_imp <- df_lax_dem_2 %>%
+  mutate(ID = str_c(YEAR_str, IO, DRUG_en2, UNIT_en2, SEX, AGE, sep = "_")) %>%
+  left_join(df_lax_dem_2_prop %>%
+              select(PROP_med, ID),
+            by = join_by(ID)) %>%
+  mutate(PROP_imp = case_when(is.na(VALUE_allo) ~ PROP_med,
+                              .default = NA)) %>%
+  group_by(YEAR_str, SHEET, DRUG_name) %>%
+  mutate(RATIO = PROP_imp/sum(PROP_imp, na.rm = TRUE)) %>%
+  mutate(VALUE_imp = case_when(!is.na(VALUE_allo) ~ VALUE_allo,
+                               .default = (TOTAL - SUM_rm) * RATIO))
+```
+
+```{r}
+df_lax_dem_2_imp %>%
+  filter(str_detect(DRUG_name, "アミティーザ")) %>%
+  filter(YEAR_str %in% c("2016", "2017")) %>% View()
+```
+
+
+```{r}
+df_lax_dem_2_imp %>%
+  group_by(YEAR_str, SHEET, DRUG_name) %>%
+  summarise(SUM_imp = sum(VALUE_imp),
+            SUM_value = sum(VALUE, na.rm = TRUE),
+            TOTAL = max(TOTAL)) %>%
+  filter(SUM_imp == TOTAL)
+
+df_lax_dem_2_imp %>%
+  group_by(YEAR_str, SHEET, DRUG_name) %>%
+  summarise(SUM_imp = sum(VALUE_imp),
+            TOTAL = max(TOTAL)) %>%
+  filter(SUM_imp != TOTAL)
+```
+
+
+```{r}
+# TOTAL and VALUEs are all NA
+
+df_lax_dem_2_imp %>%
+  filter(is.na(VALUE_imp)) %>%
+  filter(!is.na(TOTAL)) %>%
+  distinct(YEAR_str, DRUG_name, DRUG_en2, UNIT_en, UNIT_en2, TOTAL)
+```
+
+```{r}
+df_lax_dem_2_imp %>%
+    filter(IO =="in" & YEAR_str == "2024" & DRUG_en2 == "Sennoside") %>%
+  distinct(IO, YEAR_str, DRUG_en2, UNIT_en2)
+```
+
+
+```{r}
+df_lax_dem_2_prop %>%
+  filter(IO =="in" & YEAR_str == "2024" & DRUG_en2 == "Sennoside") 
+```
+
+
+```{r}
+# get get sennoside 2024 inpatients from prop
+
+df_lax_dem_2_prop_sen <- df_lax_dem_2_prop %>%
+  filter(IO =="in" & YEAR_str == "2024" & DRUG_en2 == "Sennoside") %>%
+  mutate(UNIT_en2 = "g") %>%
+  mutate(ID = str_c(YEAR_str, IO, DRUG_en2, UNIT_en2, SEX, AGE, sep = "_")) 
+
+df_lax_dem_2_prop_sen
+```
+
+```{r}
+df_lax_dem_2_imp <- df_lax_dem_2_imp %>%
+  left_join(df_lax_dem_2_prop_sen %>%
+              select(PROP_med, ID) %>%
+              rename(PROP_med_sen = PROP_med),
+            by = join_by(ID))
+```
+
+```{r}
+df_lax_dem_2_imp %>%
+  filter(is.na(VALUE_imp)) %>%
+  ungroup() %>%
+  count(TOTAL, VALUE, VALUE_imp)
+
+# all others total and values are missing
+```
+
+
+
+```{r}
+df_lax_dem_2_imp %>%
+  filter(is.na(VALUE_imp)) %>% 
+  filter(!is.na(TOTAL))
+```
+
+```{r}
+df_lax_dem_2_imp %>%
+  filter(is.na(VALUE_imp)) %>%
+  filter(is.na(TOTAL)) %>%
+  filter(!is.na(VALUE_imp)) 
+```
+```{r}
+df_lax_dem_2_imp %>%
+  filter(is.na(VALUE_imp)) %>%
+  filter(is.na(TOTAL)) %>%
+  filter(VALUE_imp == 0) 
+```
+
+
+```{r}
+df_lax_dem_2_imp %>% filter(!is.na(PROP_med_sen) ) %>% View()
+```
+
+
+
+```{r}
+df_lax_dem_2_imp <- df_lax_dem_2_imp %>%
+
+  mutate(PROP_imp_sen = case_when(is.na(VALUE_allo) ~ PROP_med_sen,
+                              .default = NA)) %>%
+  group_by(YEAR_str, SHEET, DRUG_name) %>%
+  mutate(RATIO_sen = PROP_imp_sen/sum(PROP_imp_sen, na.rm = TRUE)) %>%
+  mutate(VALUE_imp = case_when(!is.na(VALUE_imp) ~ VALUE_imp,
+                               .default = (TOTAL - SUM_rm) * RATIO_sen))
+
+```
+
+```{r}
+df_lax_dem_2_imp %>%
+
+  mutate(PROP_imp_sen = case_when(is.na(VALUE_allo) ~ PROP_med_sen,
+                              .default = NA)) %>%
+  group_by(YEAR_str, SHEET, DRUG_name) %>%
+  mutate(RATIO_sen = PROP_imp_sen/sum(PROP_imp_sen, na.rm = TRUE)) %>%
+   filter(!is.na(PROP_med_sen) ) %>% View()
+```
+
+```{r}
+df_lax_dem_2_imp %>%
+  filter(is.na(VALUE_imp)) %>%
+  count(TOTAL, VALUE, VALUE_imp)
+```
+
+
+```{r}
+df_lax_dem_2_prop %>%
+  filter(# IO == "in" & 
+    YEAR_str == "2023" & DRUG_en2 == "Lactulose (new)")
+```
+
+
+
+```{r}
+df_lax_dem_2_imp %>%
+  filter(is.na(VALUE_imp)) %>%
+  filter(!is.na(TOTAL)) %>%
+  filter(IO == "in" & YEAR_str == "2023")
+```
+
+
+```{r}
+df_lax_dem_2_imp %>%
+  filter(DRUG_name %in% c("ラグノスＮＦ経口ゼリー分包１２ｇ　５４．１６７％") |
+           str_detect(DRUG_name, "ラクツロース") ) %>%
+  
+  filter(!str_detect(DRUG_name, "シロップ")) %>%
+  
+  distinct(SHEET, YEAR_str, DRUG_name, DRUG_code, COST_code) %>%
+  arrange(YEAR_str)
+
+# https://yakkalab.jp/drug/3999001Q6029
+```
+
+
+```{r}
+df_lax_dem_2_imp %>%
+  filter(str_detect(DRUG_name, "ラグノス")) %>%
+  distinct(YEAR_str, TOTAL, COST_code)
+```
+
+```{r}
+# COST_code 	3999001Q6010 = the same as new lactulose
+
+df_lax_dem_2_imp %>%
+  filter(str_detect(DRUG_name, "ラクツロース５４．１６７％１２ｇゼリー")) %>%
+  distinct(YEAR_str, DRUG_code, COST_code)
+
+# https://med.skk-net.com/supplies/faq/lagnosnf/index.html
+```
+
+
+```{r}
+# 2nd imputation
+
+df_lax_dem_2_imp %>%
+  filter(IO == "in") %>%
+  filter(DRUG_en2 == "Sennoside" & UNIT_en2 == "g") %>%
+  distinct(SHEET, YEAR_str, DRUG_name, TOTAL)
+```
+
+
+```{r}
+df_lax_dem_2_imp %>%
+  filter(IO == "in") %>%
+  filter(DRUG_en2 == "Lactulose (old)" & UNIT_en2 == "pack") %>%
+  distinct(SHEET, YEAR_str, DRUG_name, TOTAL)
+```
+```{r}
+df_lax_dem_2_imp %>%
+  distinct(YEAR_str, IO, DRUG_en2, UNIT_en2, .keep_all = TRUE) %>%
+  group_by(YEAR_str, IO, DRUG_en2, UNIT_en2) %>%
+  filter(RED == min(RED)) %>%
+  arrange(desc(RED)) 
+
+# Macrogol 3.269866e+00
+```
+
+
+# prf1
+
+```{r}
+# get imputation
+
+df_lax_prf_1_prop <- df_lax_prf_1 %>%
+  group_by(YEAR_str, SHEET, DRUG_name, UNIT_en2) %>%
+  filter(!is.na(VALUE_allo)) %>%
+  filter(n() == 47) %>%
+  mutate(PROP = VALUE_allo/TOTAL) %>%
+  group_by(YEAR_str, IO, DRUG_en2, UNIT_en2, iso_3166_2) %>%
+  summarise(PROP_med = median(PROP)) %>%
+  ungroup() %>%
+  mutate(ID = str_c(YEAR_str, IO, DRUG_en2, UNIT_en2, iso_3166_2, sep = "_"))
+
+df_lax_prf_1_prop
+```
+
+```{r}
+df_lax_prf_1_imp <- df_lax_prf_1 %>%
+  mutate(ID = str_c(YEAR_str, IO, DRUG_en2, UNIT_en2, iso_3166_2, sep = "_")) %>%
+  left_join(df_lax_prf_1_prop %>%
+              select(PROP_med, ID),
+            by = join_by(ID)) %>%
+  mutate(PROP_imp = case_when(is.na(VALUE_allo) ~ PROP_med,
+                              .default = NA)) %>%
+  group_by(YEAR_str, SHEET, DRUG_name) %>%
+  mutate(RATIO = PROP_imp/sum(PROP_imp, na.rm = TRUE)) %>%
+  mutate(VALUE_imp = case_when(!is.na(VALUE_allo) ~ VALUE_allo,
+                               .default = (TOTAL - SUM_rm) * RATIO))
+```
+
+```{r}
+# TOTAL and VALUEs are all NA
+
+df_lax_prf_1_imp %>%
+  filter(is.na(VALUE_imp)) %>%
+  filter(!is.na(TOTAL)) %>%
+  View()
+```
+
+# prf 2
+
+```{r}
+df_lax_prf_2 %>%
+  group_by(YEAR_str, SHEET, DRUG_name, UNIT_en) %>%
+  filter(!is.na(VALUE_allo)) %>%
+  filter(n() ==47) %>%
+  ungroup() %>%
+  count(YEAR_str, SHEET, DRUG_en2, UNIT_en)
+```
+
+
+
+```{r}
+# get imputation
+
+df_lax_prf_2_prop <- df_lax_prf_2 %>%
+  group_by(YEAR_str, SHEET, DRUG_name, UNIT_en2) %>%
+  filter(!is.na(VALUE_allo)) %>%
+  filter(n() == 47) %>%
+  mutate(PROP = VALUE_allo/TOTAL) %>%
+  group_by(YEAR_str, IO, DRUG_en2, UNIT_en2, iso_3166_2) %>%
+  summarise(PROP_med = median(PROP)) %>%
+  ungroup() %>%
+  mutate(ID = str_c(YEAR_str, IO, DRUG_en2, UNIT_en2, iso_3166_2, sep = "_"))
+
+df_lax_prf_2_prop
+```
+
+```{r}
+df_lax_prf_2_imp <- df_lax_prf_2 %>%
+  mutate(ID = str_c(YEAR_str, IO, DRUG_en2, UNIT_en2, iso_3166_2, sep = "_")) %>%
+  left_join(df_lax_prf_2_prop %>%
+              select(PROP_med, ID),
+            by = join_by(ID)) %>%
+  mutate(PROP_imp = case_when(is.na(VALUE_allo) ~ PROP_med,
+                              .default = NA)) %>%
+  group_by(YEAR_str, SHEET, DRUG_name) %>%
+  mutate(RATIO = PROP_imp/sum(PROP_imp, na.rm = TRUE)) %>%
+  mutate(VALUE_imp = case_when(!is.na(VALUE_allo) ~ VALUE_allo,
+                               .default = (TOTAL - SUM_rm) * RATIO))
+
+```
+
+```{r}
+df_lax_prf_2_imp %>%
+  ungroup() %>%
+  count(DRUG_en2)
+```
+
+
+```{r}
+df_lax_prf_2_imp %>%
+  distinct(IO, DRUG_en2, UNIT_en2, .keep_all = TRUE) %>%
+  group_by(IO, DRUG_en2, UNIT_en2) %>%
+  slice_min(RED, n = 1) %>%
+  filter(RED < 0) %>% 
+  View()
+```
+
+
+```{r}
+df_lax_prf_2_imp %>%
+  filter(is.infinite(VALUE_imp))
+```
+
+
+
+```{r}
+df_lax_prf_2_imp %>%
+  ungroup() %>%
+  distinct(YEAR_str, SHEET, DRUG_name, DRUG_en2, UNIT_en) 
+```
+
+```{r}
+df_lax_prf_2_imp %>% 
+  filter(DRUG_en2 == "Sennoside" & UNIT_en2 == "g") %>%
+  View()
+```
+
+
+```{r}
+df_lax_prf_2_imp %>%
+  filter(DRUG_en2 == "Sennoside" & UNIT_en2 == "g") %>%
+  count(SHEET, YEAR_str, DRUG_name,  UNIT_en2)
+```
+
+
+
+```{r}
+df_lax_prf_2_imp %>%
+  filter(is.na(VALUE_imp)) %>%
+  filter(!is.na(TOTAL)) %>%
+  View()
+#  count(SHEET, YEAR_str, DRUG_name, UNIT_en2)
+```
+
+
+
+```{r}
+# TOTAL and VALUEs are all NA
+
+df_lax_prf_2_imp %>%
+  filter(is.na(VALUE_imp)) %>%
+  filter(!is.na(TOTAL)) %>%
+  count(SHEET, YEAR_str, DRUG_name)
+```
+
+
+```{r}
+df_lax_prf_2_imp %>%
+  ungroup() %>%
+  filter(is.na(VALUE_imp)) %>%
+  filter(!is.na(TOTAL)) %>%
+  distinct(YEAR_str, SHEET, DRUG_name, DRUG_en2, UNIT_en, TOTAL)
+```
+
+
+
+```{r}
+df_lax_prf_2_imp %>%
+  distinct(YEAR_str, IO, DRUG_en2, UNIT_en2, .keep_all = TRUE) %>%
+  group_by(YEAR_str, IO, DRUG_en2, UNIT_en2) %>%
+  filter(RED == min(RED)) %>%
+  arrange(desc(RED)) %>%
+  ungroup() %>%
+  select(YEAR_str, IO, DRUG_name, RED)
+```
+
+
+```{r}
+# 2nd imputation
+
+df_lax_prf_2_imp %>%
+  filter(IO == "in") %>%
+  filter(DRUG_en2 == "Sennoside" & UNIT_en2 == "g") %>%
+  distinct(SHEET, YEAR_str, DRUG_name, TOTAL)
+```
+
+
+```{r}
+df_lax_prf_2_imp %>%
+  filter(IO == "in") %>%
+  filter(DRUG_en2 == "Lactulose (old)" & UNIT_en2 == "pack") %>%
+  distinct(SHEET, YEAR_str, DRUG_name, TOTAL)
+```
+
+
+```{r}
+df_lax_prf_2_imp %>%
+  group_by(YEAR_str, SHEET, DRUG_en, UNIT_ndb, UNIT_en) %>%
+  filter(N_na == 47) %>%
+  distinct(YEAR_str, SHEET, DRUG_en, UNIT_ndb, UNIT_en)
+```
+
+```{r}
+# get get sennoside 2024 inpatients from prop
+
+df_lax_prf_2_prop_sen <- df_lax_prf_2_prop %>%
+  filter(IO =="in" & YEAR_str == "2024" & DRUG_en2 == "Sennoside") %>%
+  mutate(UNIT_en2 = "g") %>%
+  mutate(ID = str_c(YEAR_str, IO, DRUG_en2, UNIT_en2, iso_3166_2, sep = "_")) 
+
+df_lax_prf_2_prop_sen
+```
+
+```{r}
+df_lax_prf_2_imp <- df_lax_prf_2_imp %>%
+  left_join(df_lax_prf_2_prop_sen %>%
+              select(PROP_med, ID) %>%
+              rename(PROP_med_sen = PROP_med),
+            by = join_by(ID))
+```
+
+```{r}
+df_lax_prf_2_imp %>%
+  filter(is.na(VALUE_imp)) %>%
+  ungroup() %>%
+  count(TOTAL, VALUE, VALUE_imp)
+
+# all others total and values are missing
+```
+
+
+
+
+
+```{r}
+df_lax_prf_2_imp %>%
+  filter(is.na(VALUE_imp)) %>%
+  filter(is.na(TOTAL)) %>%
+  filter(!is.na(VALUE_imp)) 
+```
+
+```{r}
+df_lax_prf_2_imp %>%
+  filter(is.na(VALUE_imp)) %>%
+  filter(is.na(TOTAL)) %>%
+  filter(VALUE_imp == 0) 
+```
+
+
+```{r}
+df_lax_prf_2_imp %>% filter(!is.na(PROP_med_sen) ) %>% View()
+```
+
+
+
+```{r}
+df_lax_prf_2_imp <- df_lax_prf_2_imp %>%
+
+  mutate(PROP_imp_sen = case_when(is.na(VALUE_allo) ~ PROP_med_sen,
+                              .default = NA)) %>%
+  group_by(YEAR_str, SHEET, DRUG_name) %>%
+  mutate(RATIO_sen = PROP_imp_sen/sum(PROP_imp_sen, na.rm = TRUE)) %>%
+  mutate(VALUE_imp = case_when(!is.na(VALUE_imp) ~ VALUE_imp,
+                               .default = (TOTAL - SUM_rm) * RATIO_sen))
+
+```
+
+```{r}
+df_lax_prf_2_imp %>%
+
+  mutate(PROP_imp_sen = case_when(is.na(VALUE_allo) ~ PROP_med_sen,
+                              .default = NA)) %>%
+  group_by(YEAR_str, SHEET, DRUG_name) %>%
+  mutate(RATIO_sen = PROP_imp_sen/sum(PROP_imp_sen, na.rm = TRUE)) %>%
+   filter(!is.na(PROP_med_sen) ) %>% View()
+```
+
+
+
+
+
+```{r}
+saveRDS(df_lax_dem_1_imp, "../df/lax/impute/df_lax_dem_1.RDS")
+```
+
+```{r}
+saveRDS(df_lax_prf_1_imp, "../df/lax/impute/df_lax_prf_1.RDS")
+```
+
+```{r}
+saveRDS(df_lax_dem_2_imp, "../df/lax/impute/df_lax_dem_2.RDS")
+```
+
+```{r}
+saveRDS(df_lax_prf_2_imp, "../df/lax/impute/df_lax_prf_2.RDS")
+```
+
+
+# end of run

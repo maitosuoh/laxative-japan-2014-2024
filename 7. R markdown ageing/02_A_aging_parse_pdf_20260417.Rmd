@@ -1,0 +1,61 @@
+---
+title: "Untitled"
+output: html_document
+date: "2024-10-16"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+
+library(tidyverse)
+library(readxl)
+library(openxlsx)
+library(readxl)
+
+```
+
+```{r}
+# install Eclipse Adoptium and specify path for rJava
+
+Sys.setenv(JAVA_HOME = "C:/Program Files/Eclipse Adoptium/jdk-25.0.5.10002-hotspot")
+
+library(rJava)
+library(tabulapdf)
+```
+
+
+```{r}
+# make df folder
+
+dir.create("../rds/age", showWarnings = TRUE, recursive = FALSE, mode = "0777")
+```
+
+
+```{r}
+name_files <- list.files("../pdf/age")
+```
+
+
+```{r}
+path_files <- paste0("../pdf/age/", name_files)
+
+path_files
+```
+
+```{r}
+pdf_age <- extract_tables(path_files, method = "stream")
+```
+
+
+```{r}
+pdf_age[[1]]
+```
+
+```{r}
+saveRDS(pdf_age[[1]], "../rds/age/pdf_age_2024.RDS")
+```
+
+# end

@@ -1,0 +1,256 @@
+---
+title: "Laxative"
+output: html_document
+date: "2026-04-17"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+library(tidyverse)
+library(readxl)
+library(openxlsx)
+```
+
+
+```{r}
+# make df folder
+
+dir.create("../df/lax", showWarnings = TRUE, recursive = FALSE, mode = "0777")
+```
+
+```{r}
+dir.create("../df/lax/long", showWarnings = TRUE, recursive = FALSE, mode = "0777")
+```
+
+
+```{r}
+file_fil <- list.files("../df/lax/filter") %>% str_remove_all("\\.RDS")
+
+file_fil
+```
+
+```{r}
+path_fil <- paste0("../df/lax/filter/", file_fil, ".RDS")
+```
+
+```{r}
+path_dem <- path_fil[str_detect(path_fil, "dem")]
+
+path_dem 
+
+
+path_prf <- path_fil[str_detect(path_fil, "prf")]
+
+path_prf 
+```
+
+
+```{r}
+for (i in 1:length(file_fil)){
+  assign(file_fil[i], readRDS(path_fil[i]))
+}
+```
+
+
+```{r}
+levels_drug_en2 <- df_lax_dem_2 %>%
+  distinct(DRUG_en2) %>%
+  pull(DRUG_en2)
+
+levels_drug_en2
+```
+
+
+```{r}
+df_lax_dem_1 %>%
+  rowwise() %>%
+  mutate(SUM = sum(c_across(c(starts_with("M_"), starts_with("F_"))),
+                   na.rm = TRUE),
+         N_na = sum(is.na(c_across(c(starts_with("M_"), starts_with("F_")))))) %>%
+    filter(TOTAL == SUM) %>%
+  count(N_na)
+```
+
+```{r}
+df_lax_dem_2 %>%
+  rowwise() %>%
+  mutate(SUM = sum(c_across(c(starts_with("M_"), starts_with("F_"))),
+                   na.rm = TRUE),
+         N_na = sum(is.na(c_across(c(starts_with("M_"), starts_with("F_")))))) %>%
+  filter(TOTAL == SUM) %>%
+  count(N_na)
+```
+
+```{r}
+df_lax_prf_1 %>%
+  rowwise() %>%
+  mutate(SUM = sum(c_across(c(ends_with("都"), ends_with("道"),
+                              ends_with("府"), ends_with("県"))),
+                   na.rm = TRUE),
+         N_na = sum(is.na(c_across(c(ends_with("M_"), ends_with("F_")))))) %>%
+  count(N_na)
+```
+
+
+```{r}
+df_lax_prf_2 %>%
+  rowwise() %>%
+  mutate(SUM = sum(c_across(c(ends_with("都"), ends_with("道"),
+                              ends_with("府"), ends_with("県"))),
+                   na.rm = TRUE),
+         N_na = sum(is.na(c_across(c(ends_with("都"),
+                                     ends_with("道"),
+                                     ends_with("府"),
+                                     ends_with("県"),
+                                     )))))
+```
+
+
+```{r}
+df_lax_prf_2 %>%
+  rowwise() %>%
+  mutate(SUM = sum(c_across(c(ends_with("都"), ends_with("道"),
+                              ends_with("府"), ends_with("県"))),
+                   na.rm = TRUE),
+         N_na = sum(is.na(c_across(c(ends_with("都"),
+                                     ends_with("道"),
+                                     ends_with("府"),
+                                     ends_with("県"),
+                                     ))))) %>%
+  count(N_na)
+```
+
+
+```{r}
+df_lax_prf_2 %>%
+  rowwise() %>%
+  mutate(SUM = sum(c_across(c(ends_with("都"), ends_with("道"),
+                              ends_with("府"), ends_with("県"))),
+                   na.rm = TRUE),
+         N_na = sum(is.na(c_across(c(ends_with("都"),
+                                     ends_with("道"),
+                                     ends_with("府"),
+                                     ends_with("県"),
+                                     ))))) %>%
+  filter(SUM == TOTAL)
+```
+
+
+```{r}
+df_lax_prf_2 %>%
+  rowwise() %>%
+  mutate(SUM = sum(c_across(c(ends_with("都"), ends_with("道"),
+                              ends_with("府"), ends_with("県"))),
+                   na.rm = TRUE),
+         N_na = sum(is.na(c_across(c(ends_with("都"),
+                                     ends_with("道"),
+                                     ends_with("府"),
+                                     ends_with("県"),
+                                     ))))) %>%
+  mutate(RED = (SUM-TOTAL)/TOTAL *100) %>%
+  arrange(RED) %>%
+  relocate(SUM, .after = "TOTAL") %>%
+  relocate(RED, .after = "SUM") 
+```
+
+
+```{r}
+
+df_lax_prf_2 %>%
+  filter(DRUG_en2 %in% levels_drug_en2[c(3, 6:10)]) %>%
+  rowwise() %>%
+  mutate(SUM = sum(c_across(c(ends_with("都"), ends_with("道"),
+                              ends_with("府"), ends_with("県"))),
+                   na.rm = TRUE),
+         N_na = sum(is.na(c_across(c(ends_with("都"),
+                                     ends_with("道"),
+                                     ends_with("府"),
+                                     ends_with("県"),
+                                     ))))) %>%
+  mutate(RED = (SUM-TOTAL)/TOTAL *100) %>%
+  arrange(RED) %>%
+  relocate(SUM, .after = "TOTAL") %>%
+  relocate(RED, .after = "SUM") %>%
+  
+  relocate(N_na, .after = "RED") %>%
+  relocate(YEAR_str, .after = "N_na") %>%
+  View()
+
+
+```
+
+
+
+
+```{r}
+df_lax_dem_1 %>%
+  rowwise() %>%
+  mutate(SUM = sum(c_across(c(starts_with("M_"), starts_with("F_"))),
+                   na.rm = TRUE),
+         N_na = sum(is.na(c_across(c(starts_with("M_"), starts_with("F_")))))) %>%
+  filter(TOTAL == SUM & N_na == 1) %>%
+  nrow()
+```
+
+
+
+
+```{r}
+convert_dem_long <- function(x) {
+  
+  df <- readRDS(x)
+    
+    df <- df %>%
+      pivot_longer(starts_with(c("M_", "F_")), names_to = "SEX_AGE", values_to = "VALUE") %>%
+      mutate(SEX = str_extract(SEX_AGE, "^M|^F")) %>%
+      mutate(AGE = str_remove(SEX_AGE, "M_|F_")) %>%
+      mutate(AGE = str_replace_all(AGE, "_", "-")) %>%
+      mutate(DAY = case_when(YEAR_str %in% c("2015", "2019", "2023") ~ 366,
+                             .default = 365) )
+    
+    to <- x %>% 
+      str_replace("filter", "long") 
+    
+    saveRDS(df, to)
+  }
+```
+
+# save prf
+```{r}
+convert_prf_long <- function(x) {
+  
+    df <- readRDS(x)
+    
+    df <- df %>%
+    pivot_longer(ends_with(c("都", "道", "府", "県")),
+                 names_to = "PRF", values_to = "VALUE") %>%
+    mutate(DAY = case_when(YEAR_str %in% c("2015", "2019", "2023") ~ 366,
+                             .default = 365) )
+  
+  to <- x %>% 
+    str_replace("filter", "long")
+  
+  saveRDS(df, to)
+
+}
+```
+
+
+```{r}
+for (i in 1:length(path_dem)){
+
+convert_dem_long(path_dem[i])
+}
+```
+
+```{r}
+for (i in 1:length(path_prf)){
+
+convert_prf_long(path_prf[i])
+}
+```
+
+# end of prf conversion

@@ -1,0 +1,183 @@
+---
+title: "HBV NA"
+output: html_document
+date: "2025-11-30"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+library(tidyverse)
+library(readxl)
+library(openxlsx)
+
+library(archive)
+```
+
+```{r}
+dir.create("../rds",
+             showWarnings = TRUE, recursive = FALSE, mode = "0777")
+
+dir.create("../rds/master",
+             showWarnings = TRUE, recursive = FALSE, mode = "0777")
+```
+
+```{r}
+# get annual data
+
+df_drug_ann <- readRDS("../rds/drug/annual/df_drug_annual.RDS")
+```
+
+```{r}
+# make folder all in rds for saving data frame
+
+#dir.create("../rds/zip/master",
+#             showWarnings = TRUE, recursive = FALSE, mode = "0777")
+
+```
+
+```{r}
+# get folder names
+
+path_csv <- list.files("../csv/master", full.names = TRUE) 
+
+path_csv
+```
+
+```{r}
+file_csv <- list.files("../csv/master") %>% str_remove("\\.csv")
+
+file_csv
+```
+```{r}
+df_h24 <- read_csv(path_csv[1],
+                   col_names = FALSE,
+                   locale = locale(encoding = "CP932"))
+```
+
+```{r}
+df_h24 <- read_csv(path_csv[11],
+                   col_names = FALSE,
+                   locale = locale(encoding = "CP932"))
+```
+
+
+```{r}
+list_master <- purrr::map2(path_csv, file_csv, function(path, file){
+  
+  df <-  read_csv(path,
+                   col_names = FALSE,
+                   locale = locale(encoding = "CP932")) %>%
+    mutate(FILE = file) %>%
+    
+    mutate(YEAR_jp = str_extract(FILE, "(?<=[:alpha:]{1})[:digit:]{2}")) %>%
+    mutate(YEAR_jp = as.numeric(YEAR_jp)) %>%
+    
+    mutate(YEAR = case_when(str_detect(FILE, "^H") ~ YEAR_jp + 1988,
+                            str_detect(FILE, "^R") ~ YEAR_jp + 2018)) %>%
+    select(YEAR, X3, X5, X30, X31, X32, YEAR_jp)
+  
+}) 
+```
+
+
+
+```{r}
+purrr::map(list_master, function(x){
+  
+  year <- x %>% distinct(YEAR) %>% pull(YEAR)
+  
+  n_col <- x %>% ncol()
+  
+  df <- tibble(YEAR = year,
+               NCOL = n_col)
+  
+}) %>%
+  list_rbind()
+```
+
+
+```{r}
+list_master[[11]] %>% head() %>% View()
+```
+
+```{r}
+# 2012, 2013, 
+# 3 drug code
+# 5 drug name
+# 32 cost code
+
+# 2025
+
+df_master <- list_master %>% list_rbind() %>%
+  rename(DRUG_code = "X3",
+         DRUG_name = "X5",
+         YMD_str = "X30",
+         YMD_end = "X31",
+         COST_code = "X32")
+
+df_master
+```
+
+```{r}
+df_master_join <- df_master %>%
+  left_join(df_drug_ann %>%
+              distinct(COST_code, ING),
+              , by = join_by(COST_code))
+```
+
+```{r}
+# check duplicates
+
+df_master_join %>%
+  group_by(YEAR, DRUG_code) %>%
+  filter(n()>1) %>%
+  ungroup() %>%
+  distinct(ING) %>% View()
+
+# no laxatives and all of them are just difference in descriptions
+```
+
+
+```{r}
+df_master_drug <- df_master %>%
+  left_join(df_drug_ann %>%
+              distinct(COST_code, .keep_all = TRUE) %>%
+              select(COST_code, ING),
+              , by = join_by(COST_code))
+```
+
+
+```{r}
+df_master_drug %>%
+  group_by(YEAR, DRUG_code) %>%
+  filter(n()>1) %>%
+  ungroup() %>%
+  distinct(ING) %>% View()
+
+```
+
+```{r}
+df_master %>%
+  summarise(MIN = min(YMD_end))
+```
+
+```{r}
+df_master_drug <- df_master_drug %>%
+  mutate(YEAR_str = str_extract(YMD_str, "^[:digit:]{4}")) %>%
+  mutate(MON_str = str_extract(YMD_str, "(?<=^[:digit:]{4})[:digit:]{2}")) %>%
+  mutate(DAY_str = str_extract(YMD_str, "[:digit:]{2}$")) %>%
+  mutate(DATE_str = as_date(paste0(YEAR_str, "_", MON_str, "_", DAY_str))) %>%
+  mutate(QUR_str = quarter(DATE_str)) %>%
+  mutate(FY_str = case_when(QUR_str %in% 1 ~ as.numeric(YEAR_str) - 1,
+                            .default = as.numeric(YEAR_str)))
+         
+```
+
+
+```{r}
+saveRDS(df_master_drug, "../rds/master/df_master.RDS")
+```
+

@@ -1,0 +1,419 @@
+---
+title: "Laxative"
+output: html_document
+date: "2026-04-17"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+library(tidyverse)
+library(readxl)
+library(openxlsx)
+library(stringi)
+```
+
+
+```{r}
+# make df folder
+
+dir.create("../df/lax", showWarnings = TRUE, recursive = FALSE, mode = "0777")
+```
+
+```{r}
+dir.create("../df/lax/filter", showWarnings = TRUE, recursive = FALSE, mode = "0777")
+```
+
+
+```{r}
+file_rbind <- list.files("../df/rbind") %>% str_subset("oral")
+
+file_rbind
+```
+
+```{r}
+path_rbind <- paste0("../df/rbind/", file_rbind)
+```
+
+
+```{r}
+for (i in 1:length(file_rbind)){
+  assign(file_rbind[i], readRDS(path_rbind[i]))
+}
+```
+
+```{r}
+df_drug_ann <- readRDS("../rds/drug/annual/df_drug_annual.RDS")
+```
+
+```{r}
+df_drug_ann %>% distinct(COST_code, ING, DOSE) %>% count(COST_code, ING, DOSE) %>%
+  group_by(COST_code) %>%
+  filter(n()>1) %>% View() 
+```
+
+```{r}
+df_drug_uni <- df_drug_ann %>% distinct(COST_code, ING, DOSE, .keep_all = TRUE)  %>%
+  group_by(COST_code) %>%
+  slice_head(n = 1)
+```
+
+
+```{r}
+df_oral_dem_1 %>% count(CLASS_name)
+```
+
+
+```{r}
+df_oral_dem_1 %>% count(CLASS_name) %>% 
+filter(str_detect(CLASS_name, "下剤，浣腸剤"))
+```
+
+
+```{r}
+df_oral_dem_1 %>% count(CLASS_name) 
+```
+
+```{r}
+df_oral_dem_1 %>% filter(str_detect(CLASS_name, "代謝拮抗")) %>% View()
+```
+
+```{r}
+df_oral_dem_1 %>% filter(str_detect(CLASS_name, "肝臓疾患")) %>% View()
+```
+
+```{r}
+df_oral_dem_1 %>% filter(str_detect(DRUG_name, "リファジン|リファンピシン|エブトール")) %>% View()
+```
+
+```{r}
+df_oral_prf_2 %>% filter(str_detect(DRUG_name, "スインプロイク"))
+```
+
+```{r}
+# newer drug based on drug brand name
+
+lax_new <- c("アミティーザ",
+              "グーフィス",
+              "リンゼス", 
+              "モビコール", 
+             "スインプロイク",
+             "ラグノス")
+```
+
+
+```{r}
+lax_new_paste <- lax_new %>% paste0(collapse = "|")
+```
+
+```{r}
+# old drug filter based on ingredient name
+
+lax_old <- c("酸化マグネシウム",
+              "センノシド",
+              "ピコスルファートナトリウム水和物",
+             "ラクツロース")
+```
+
+
+```{r}
+#df_drug %>% filter(str_detect(ING, lax_old)) %>% View()
+```
+
+# check bowel preparation
+
+```{r}
+df_oral_dem_1 %>% 
+  left_join(df_drug_uni %>% select(ING, DOSE, COST_code),
+              by = join_by(COST_code)) %>%
+  filter(ING %in% lax_old | str_detect(DRUG_name, lax_new_paste)) %>%
+  distinct(ING) %>%
+  pull(ING)
+```
+
+
+```{r}
+
+df_oral_dem_1 %>% 
+  left_join(df_drug_uni %>% select(ING, DOSE, COST_code),
+              by = join_by(COST_code)) %>%
+  filter(ING %in% lax_old | str_detect(DRUG_name, lax_new_paste)) %>%
+  distinct(ING) %>%
+  pull(ING)
+
+
+```
+
+```{r}
+df_oral_dem_2 %>% 
+  left_join(df_drug_uni %>% select(ING, DOSE, COST_code),
+              by = join_by(COST_code)) %>%
+  filter(ING %in% lax_old| str_detect(DRUG_name, lax_new_paste)) %>%
+  distinct(ING) %>%
+  pull(ING)
+```
+
+```{r}
+df_oral_dem_1 %>%
+  left_join(df_drug_uni %>% select(ING, DOSE, COST_code),
+              by = join_by(COST_code)) %>%
+  filter(str_detect(DRUG_name, "ピコスルファート|ラキソベロン"))　%>% 
+  count(DRUG_name, ING)
+```
+
+
+```{r}
+df_oral_dem_2 %>%
+  left_join(df_drug_uni %>% select(ING, DOSE, COST_code),
+              by = join_by(COST_code)) %>%
+  filter(str_detect(ING, "ピコスルファート|ラキソベロン"))　%>% 
+  count(DRUG_name, ING)
+```
+
+```{r}
+df_oral_dem_2 %>%
+  left_join(df_drug_uni %>% select(ING, DOSE, COST_code),
+              by = join_by(COST_code)) %>%
+  filter(str_detect(ING, "ラクツロース"))　%>% 
+  count(DRUG_name, ING, CLASS_name)
+```
+
+```{r}
+df_drug_ann %>% filter(str_detect(ING, "ラクツロース"))　%>% count(DRUG_name)
+```
+
+
+# filter laxatives
+
+```{r}
+filter_lax <- function(x) {
+  
+  # filter laxatives
+  # change - (data masking) to NA
+  
+  df <- x %>%
+    left_join(df_drug_uni %>% select(ING, DOSE, COST_code, GENERIC, ORIGINAL, ORI_w_GEN),
+              by = join_by(COST_code)) %>%
+    filter(ING %in% lax_old | str_detect(DRUG_name, lax_new_paste)) %>%
+    mutate(across(c(TOTAL,
+                    starts_with("M_"), 
+                    starts_with("F_"),
+                    ends_with("都"),
+                    ends_with("道"),
+                    ends_with("府"),
+                    ends_with("県")), ~ na_if(.x, "-"))) %>%
+    mutate(across(c(TOTAL,
+                    starts_with("M_"), 
+                    starts_with("F_"),
+                    ends_with("都"),
+                    ends_with("道"),
+                    ends_with("府"),
+                    ends_with("県")), ~ as.numeric(.x))) 
+  
+
+  return(df)
+  
+  
+}
+```
+
+
+```{r}
+df_lax_dem_1 <- df_oral_dem_1 %>% filter_lax()
+
+df_lax_dem_2 <- df_oral_dem_2 %>% filter_lax()
+```
+
+```{r}
+colnames_1 <- df_lax_dem_1 %>%
+  select(c(starts_with("M_"), starts_with("F_"))) %>%
+  colnames()
+
+colnames_1 
+
+length(colnames_1)
+```
+
+```{r}
+year_str_1 <- df_lax_dem_1 %>%
+  distinct(YEAR_str) %>%
+  pull(YEAR_str)
+
+year_str_1 
+```
+
+```{r}
+colnames_2 <- df_lax_dem_2 %>%
+  select(c(starts_with("M_"), starts_with("F_"))) %>%
+  colnames()
+
+colnames_2 
+
+length(colnames_2)
+```
+
+
+
+```{r}
+year_str_2 <- df_lax_dem_2 %>%
+  distinct(YEAR_str) %>%
+  pull(YEAR_str)
+
+year_str_2 
+```
+
+```{r}
+df_lax_dem_1 %>%
+  rowwise() %>%
+  mutate(M_na = sum(is.na(c_across(starts_with("M_"))))) %>%
+  mutate(F_na = sum(is.na(c_across(starts_with("F_"))))) %>%
+  arrange(desc(M_na))
+```
+
+```{r}
+df_lax_dem_2 %>%
+  rowwise() %>%
+  mutate(M_na = sum(is.na(c_across(starts_with("M_"))))) %>%
+  mutate(F_na = sum(is.na(c_across(starts_with("F_"))))) %>%
+  arrange(desc(M_na)) %>%
+  relocate(YEAR_str, .after = "DRUG_name")
+```
+
+```{r}
+df_lax_dem_2 %>%
+  rowwise() %>%
+  mutate(M_na = sum(is.na(c_across(c(starts_with("M_"), starts_with("F_")) )))) %>%
+  arrange(desc(M_na)) %>%
+  relocate(YEAR_str, .after = "DRUG_name") %>%
+  relocate(SHEET, .after = "YEAR_str" )
+```
+
+
+```{r}
+df_lax_dem_1 <- df_lax_dem_1  %>% mutate(UNIT_ndb = NA) 
+
+df_lax_dem_2 <- df_lax_dem_2 %>% mutate(UNIT_ndb = UNIT) 
+```
+
+```{r}
+#df_lax_dem <- df_lax_dem_1 %>%
+#  bind_rows(df_lax_dem_2)
+```
+
+```{r}
+colnames_na_1 <- setdiff(colnames_2, colnames_1)
+
+colnames_na_1 
+```
+```{r}
+# fill 0 for colnames_na_1 in year 2014 and 2015 
+
+#df_lax_dem <- df_lax_dem %>%
+#  mutate(across(any_of(colnames_na_1 ),
+#         ~ case_when(YEAR_str %in% c("2014", "2015") ~ 0,
+#                     .default = .x)
+#         ))
+```
+
+
+```{r}
+df_lax_prf_1 <- df_oral_prf_1 %>% filter_lax()
+
+df_lax_prf_2 <- df_oral_prf_2 %>% filter_lax()
+```
+
+```{r}
+df_lax_prf_1 <- df_lax_prf_1  %>% mutate(UNIT_ndb = NA) 
+
+df_lax_prf_2 <- df_lax_prf_2 %>% mutate(UNIT_ndb = UNIT) 
+```
+
+
+```{r}
+# df_lax_prf <- df_lax_prf_1 %>%
+#  bind_rows(df_lax_prf_2 )
+```
+
+```{r}
+add_drug_en <- function(x){
+  x %>%
+    mutate(DRUG_en = case_when(str_detect(DRUG_name, "アミティーザ") ~ "Lubiprostone",
+                             str_detect(DRUG_name, "グーフィス") ~ "Elobixibat",
+                             str_detect(DRUG_name, "モビコール") ~ "Macrogol",
+                             str_detect(DRUG_name, "リンゼス") ~ "Linaclotide",
+                             ING == "酸化マグネシウム" ~ "Magnesium oxide",
+                             ING == "センノシド" ~ "Sennoside",
+                             ING == "ピコスルファートナトリウム水和物" ~ "Sodium picosulfate",
+                             ING == "ラクツロース" ~ "Lactulose",
+                             str_detect(DRUG_name, "スインプロイク") ~ "Naldemedine tosilate",
+                             .default = NA)) %>%
+    
+    mutate(DRUG_en2 = case_when(str_detect(DRUG_name, "アミティーザ") ~ "Lubiprostone",
+                             str_detect(DRUG_name, "グーフィス") ~ "Elobixibat",
+                             str_detect(DRUG_name, "モビコール") ~ "Macrogol",
+                             str_detect(DRUG_name, "リンゼス") ~ "Linaclotide",
+                             ING == "酸化マグネシウム" ~ "Magnesium oxide",
+                             ING == "センノシド" ~ "Sennoside",
+                             ING == "ピコスルファートナトリウム水和物" ~ "Sodium picosulfate",
+                             str_detect(DRUG_name, "ラグノスＮＦ")　~ "Lactulose (new)",
+                             ING == "ラクツロース" ~ "Lactulose (old)",
+                             str_detect(DRUG_name, "スインプロイク") ~ "Naldemedine tosilate",
+                             .default = NA))
+    
+}
+```
+
+```{r}
+add_dose_unit <- function(x){
+  x %>%
+    mutate(DOSE = stri_trans_general(DOSE, "Fullwidth-Halfwidth")) %>%
+    mutate(PCNT = str_extract(DOSE, "^[^\\%]+(?=\\%)")) %>%
+    mutate(DOSE = str_remove(DOSE, "^[^\\%]+\\%")) %>%
+    mutate(DOSE_UNIT = str_extract(DOSE, ".+[g|mg|mL|μg]")) %>%
+    mutate(UNIT = str_extract(DOSE_UNIT, "g|mg|mL|μg")) %>%
+    mutate(DOSE = str_remove(DOSE_UNIT, "g|mg|mL|μg")) %>%
+    mutate(DOSE = as.numeric(DOSE))
+    }
+```
+
+```{r}
+df_lax_dem_1 <- df_lax_dem_1 %>%
+  add_drug_en() %>%
+  add_dose_unit()
+
+df_lax_dem_2 <- df_lax_dem_2 %>%
+  add_drug_en() %>%
+  add_dose_unit()
+```
+
+```{r}
+df_lax_prf_1 <- df_lax_prf_1 %>%
+  add_drug_en() %>%
+  add_dose_unit()
+
+df_lax_prf_2 <- df_lax_prf_2 %>%
+  add_drug_en() %>%
+  add_dose_unit()
+```
+
+```{r}
+df_lax_dem_1 %>% count(DRUG_en2)
+
+df_lax_dem_2 %>% count(DRUG_en2)
+```
+
+
+```{r}
+saveRDS(df_lax_dem_1, "../df/lax/filter/df_lax_dem_1.RDS")
+
+saveRDS(df_lax_prf_1, "../df/lax/filter/df_lax_prf_1.RDS")
+```
+
+```{r}
+saveRDS(df_lax_dem_2, "../df/lax/filter/df_lax_dem_2.RDS")
+
+saveRDS(df_lax_prf_2, "../df/lax/filter/df_lax_prf_2.RDS")
+```
+

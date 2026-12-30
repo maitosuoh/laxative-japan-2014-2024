@@ -1,0 +1,126 @@
+---
+title: "HBV NA"
+output: html_document
+date: "2025-11-30"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+library(tidyverse)
+library(readxl)
+library(openxlsx)
+
+library(archive)
+```
+
+```{r}
+dir.create("../unzip",
+             showWarnings = TRUE, recursive = FALSE, mode = "0777")
+```
+
+
+```{r}
+# make folder all in rds for saving data frame
+
+dir.create("../rds/zip/oral/dem",
+             showWarnings = TRUE, recursive = FALSE, mode = "0777")
+
+dir.create("../rds/zip/ext/dem",
+             showWarnings = TRUE, recursive = FALSE, mode = "0777")
+
+dir.create("../rds/zip/inj/dem",
+             showWarnings = TRUE, recursive = FALSE, mode = "0777")
+
+```
+
+```{r}
+# get folder names
+
+path_zip <- list.files("../zip", full.names = TRUE) 
+
+path_zip
+```
+
+```{r}
+folder_zip <- list.files("../zip") %>% str_remove("\\.zip")
+
+folder_zip
+```
+
+
+```{r}
+# unzip
+Sys.setlocale("LC_CTYPE", "Japanese")
+
+for (i in 1:length(path_zip)){
+
+  
+  
+archive_extract(archive = path_zip[i],
+                dir = paste0("../unzip/", folder_zip[i]))
+  
+}
+
+Sys.setlocale("LC_CTYPE", "")
+```
+
+```{r}
+list.files(path = "../unzip",
+           recursive = TRUE,
+           full.names = TRUE) %>%
+  as_tibble() %>% View()
+```
+
+
+```{r}
+# get unzip path
+
+df_unzip <- list.files(path = "../unzip",
+           recursive = TRUE,
+           full.names = TRUE) %>%
+  as_tibble() %>%
+  rename(path = "value") %>%
+  filter(str_detect(path, "内服／外用／注射")) %>%
+  mutate(TYPE = case_when(str_detect(path, "【内服】") ~ "oral",
+                              str_detect(path, "【外用】") ~ "ext",
+                              str_detect(path, "【注射】") ~ "inj"))　%>%
+  mutate(FOLDER = case_when(str_detect(path, "性年齢") ~ "dem",
+                              str_detect(path, "都道府県") ~ "prf",
+                              str_detect(path, "診療月") ~ "mon")) %>%
+    mutate(SHEET = case_when(str_detect(path, "外来") & str_detect(path, "院外") ~ "outpt_outpr",
+                             str_detect(path, "外来") & str_detect(path, "院内") ~ "outpt_inpr",
+                             str_detect(path, "入院") ~ "inpt",
+                             .default = ""
+                             )) %>%
+  mutate(UNZIP = str_extract(path, "(?<=unzip\\/)[^\\/]+(?=\\/)")) %>%
+  
+  mutate(FILE = str_extract(path, "(?<=\\/)[^\\/]+$")) %>%
+   mutate(EXDIR = case_when(TYPE == "oral" ~ paste0("../xlsx/", TYPE,"/", SHEET, "_", FOLDER, "/", UNZIP, "_", FILE),
+                           TYPE %in% c("inj", "ext") ~ paste0("../xlsx/", TYPE,"/", FOLDER, "/", UNZIP, "_", FILE)))
+
+
+df_unzip 
+```
+
+```{r}
+df_unzip <- df_unzip %>%
+  filter(FOLDER != "mon")
+```
+
+
+```{r}
+
+for (i in 1:length(df_unzip$path)){
+
+file.copy(
+  from = df_unzip$path[i],
+  to = df_unzip $EXDIR[i]
+)
+  }
+```
+
+
+# end

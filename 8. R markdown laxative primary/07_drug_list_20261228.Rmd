@@ -1,0 +1,318 @@
+---
+title: "Laxative"
+output: html_document
+date: "2026-04-17"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+library(tidyverse)
+library(readxl)
+library(openxlsx)
+
+library(stringi)
+
+library(rnaturalearth)
+
+library(viridis)
+
+library(fpp3)
+library(ggh4x)
+
+library(ggtext)
+library(scales)
+
+library(patchwork)
+library(sf)
+
+library(FactoMineR)
+library(ggrepel)
+library(factoextra)
+
+#library(corrplot)
+library(umap)
+
+library(dendextend)
+
+library(broom)
+library(mapdata)
+```
+
+
+```{r}
+# make df folder
+
+dir.create("../df/lax/analysis", showWarnings = TRUE, recursive = FALSE, mode = "0777")
+```
+
+
+# read files
+
+```{r}
+files_drug <- list.files("../df/lax/format", pattern = "lax") %>% str_remove("\\.RDS")
+
+files_drug
+```
+
+```{r}
+path_drug <- paste0("../df/lax/format/", files_drug, ".RDS")
+
+path_drug
+```
+
+```{r}
+for (i in 1:length(path_drug)){
+  
+  assign(files_drug[i],
+         readRDS(path_drug[i]) %>% ungroup()
+         )
+}
+```
+
+```{r}
+df_lax_prf %>%
+  count(DRUG_name)
+```
+
+```{r}
+df_lax_prf %>%
+  count(ING)
+```
+
+```{r}
+df_lax_prf %>%
+  filter(str_detect(DRUG_name, "スインプロイク"))
+```
+
+
+```{r}
+df_lax_dem %>%
+  filter(ORIGINAL == "先発品") %>% 
+  count(DRUG_name)
+```
+
+```{r}
+df_lax_dem %>%
+  filter(str_detect(DRUG_name, "カマグ")) %>% 
+  count(DRUG_name)
+```
+
+
+## check overall durg
+
+
+```{r}
+df_lax_prf %>%
+  count(DRUG_en2)
+```
+
+
+```{r}
+df_lax_dem_drug <- df_lax_dem %>%
+  filter(!is.na(DRUG_en2)) %>%
+  distinct(DRUG_en2, DRUG_code, ORIGINAL, DRUG_name) %>%
+  arrange(DRUG_en2)
+
+df_lax_dem_drug
+```
+
+
+```{r}
+df_lax_prf_drug <- df_lax_prf %>%
+  filter(!is.na(DRUG_en)) %>%
+  distinct(DRUG_en, DRUG_code) %>%
+  arrange(DRUG_en)
+
+df_lax_prf_drug
+```
+
+
+```{r}
+setdiff(df_lax_dem_drug$DRUG_code, df_lax_prf_drug$DRUG_code)
+```
+```{r}
+setdiff(df_lax_prf_drug$DRUG_code, df_lax_dem_drug$DRUG_code)
+```
+
+```{r}
+df_lax_dem %>% count(ORIGINAL)
+```
+
+```{r}
+
+```
+
+
+```{r}
+df_lax_all <- df_lax_dem %>% mutate(DATA = "Demographic") %>%
+  bind_rows(df_lax_prf %>% mutate(DATA = "Geographic")) %>%
+  distinct(YEAR_str, SHEET, DRUG_en, DRUG_en2, COST_code, DRUG_code, DRUG_name, DOSE, PCNT, UNIT, UNIT_en, UNIT_ndb, COST_per, ORIGINAL, DATA, TOTAL) %>%
+  mutate(ID = paste0(YEAR_str, DRUG_name))
+```
+
+```{r}
+levels_lax <- df_lax_dem %>% distinct(DRUG_en2) %>%
+  arrange(DRUG_en2) %>%
+  distinct(DRUG_en2) %>%
+  pull(DRUG_en2) %>%
+  as.character()
+```
+
+```{r}
+df_lax_dem %>%
+  distinct(SHEET)
+```
+
+```{r}
+df_lax_all <- df_lax_all %>%
+  mutate(UNIT = case_when(UNIT_ndb == "包" ~ "pack",
+                          .default = UNIT))
+```
+
+```{r}
+df_lax_all <- df_lax_all %>%
+  mutate(PCNT2 = as.numeric(PCNT)) %>%
+  mutate(PCNT2 = case_when(str_detect(DRUG_en2, "Lactulose") & is.na(PCNT) ~ 100,
+                          .default = PCNT2))
+```
+
+```{r}
+
+df_lax_all %>%
+  filter(UNIT %in% c("mg", "μg")) %>%
+  distinct(DRUG_name, .keep_all = TRUE)
+```
+
+
+```{r}
+df_lax_all %>%
+  filter( DRUG_en2 == "Magnesium oxide" & UNIT =="g" & DOSE == 10 ) %>%
+  distinct(DRUG_name, .keep_all = TRUE)
+```
+
+
+```{r}
+df_lax_all %>%
+  filter( DRUG_en2 == "Magnesium oxide" & UNIT =="g" & DOSE == 1 ) %>%
+  distinct(DRUG_name, .keep_all = TRUE)
+```
+
+
+```{r}
+df_lax_all_g <- df_lax_all %>%
+    mutate(UNIT_en = case_when(UNIT_en == "ml" ~ "mL",
+                             .default = UNIT_en)) %>%
+  
+  mutate(PCNT = as.numeric(PCNT)) %>%
+  mutate(DOSE_g = case_when(
+    DRUG_en == "Magnesium oxide" & UNIT =="g" & DOSE == 1 ~ 1*PCNT2/100,
+    DRUG_en == "Magnesium oxide" & UNIT =="g" & DOSE == 10 ~ 1,
+    DRUG_en == "Sennoside" & PCNT == 8 ~ DOSE * PCNT2/100,
+    DRUG_en == "Sodium picosulfate" & PCNT == 1 ~  1/100,
+    DRUG_en == "Sodium picosulfate" & PCNT == 0.75 ~  7.5/1000,
+    str_detect(DRUG_en, "Lactulose") & UNIT == "pack" ~ DOSE * PCNT2/100,
+    str_detect(DRUG_en, "Lactulose") & UNIT %in% c("g", "mL") ~ DOSE * PCNT2/100,
+    UNIT == "mg" ~ DOSE/10^3,
+    UNIT == "μg" ~ DOSE/10^6,
+    .default = DOSE
+    )) %>%
+  
+  mutate(DOSE = case_when(DRUG_en == "Magnesium oxide" & UNIT =="g" & DOSE == 10 ~ 1,
+         .default = DOSE))
+```
+
+```{r}
+df_lax_all_g
+```
+
+```{r}
+df_lax_all_g %>%
+                           mutate(UNIT_a = UNIT) %>%
+                           mutate(UNIT_a = case_when(UNIT == "pack" ~ UNIT_en,
+                                                     .default = UNIT_a)) %>%
+                           
+                           mutate(UNIT_b = case_when(UNIT == "pack" & DRUG_en2 == "Lactulose (conventional)" ~ UNIT,
+                                                     .default = UNIT_en)) %>%
+  filter(DRUG_en2 == "Lactulose (conventional)")
+                         
+```
+
+
+
+```{r}
+list_dem_xlsx <- purrr::map(levels_lax,
+                             function(lax){
+                               
+                              df <- df_lax_all_g %>% 
+                                 distinct(YEAR_str, SHEET, DRUG_en2, COST_code, DRUG_code, DRUG_name, DOSE, PCNT, UNIT, UNIT_en, COST_per, DOSE_g, TOTAL)
+                               
+                         df <- df %>%
+                                 filter(DRUG_en2 %in% lax) 
+                               
+                         df <- df %>%
+                           mutate(SHEET = case_when(SHEET == "inpt" ~ "Inpatient",
+                                                    SHEET == "outpt_inpr" ~ "Outpatient (in-hospital)",
+                                                    SHEET == "outpt_outpr" ~ "Outpatient (out−of−hospital)")) %>%
+                           mutate(SHEET = factor(SHEET, levels = c("Outpatient (out−of−hospital)",
+                                                                   "Outpatient (in-hospital)",
+                                                                   "Inpatient"))) 
+                         
+                         df <- df %>%
+                           mutate(UNIT_en = case_when(UNIT == UNIT_en ~ NA,
+                                                      .default = UNIT_en))
+                         
+                         df <- df %>%
+                           mutate(UNIT_a = UNIT) %>%
+                           mutate(UNIT_a = case_when(UNIT == "pack" ~ UNIT_en,
+                                                     .default = UNIT_a)) %>%
+                           
+                           mutate(UNIT_b = case_when(UNIT == "pack" & DRUG_en2 == "Lactulose (conventional)" ~ UNIT,
+                                                     UNIT == "pack" & DRUG_en2 == "Lactulose (new)" ~ UNIT,
+                                                     UNIT == "pack" & DRUG_en2 == "Macrogol" ~ UNIT,
+                                                     .default = UNIT_en)) %>%
+                           
+                           mutate(UNIT_a = case_when(DRUG_en2 %in% c("Lactulose (new)",
+                                                                     "Macrogol") ~ "g",
+                                                     .default = UNIT_a))
+                         
+                         df <- df %>%
+                           mutate(TOTAL = case_when(is.na(TOTAL) ~ "NA",
+                                                    .default = comma(TOTAL)))
+                         
+                         
+                         df <- df %>%
+                           arrange(YEAR_str, SHEET, DRUG_code) %>%
+                           mutate(across(everything(), ~ as.character(.x) )) %>%
+                           mutate(across(everything(), ~ replace_na(.x, "") ))
+                         
+                         df <- df %>% select(YEAR_str, SHEET,	DRUG_en2,	COST_code,	DRUG_code,	DRUG_name,	DOSE,	UNIT_a,	UNIT_b, PCNT,	DOSE_g, COST_per, TOTAL)
+
+                
+                         colnames(df) <- c("Fiscal year", "Prescription mode", "Laxative", "Cost code", "DRUG code", "Drug name", "Dose", "Unit", "Formulation", "Percentage (%)", "Unit drug weight (g)", "Unit drug price (JPY)", "Total prescription quantity")
+                                  
+                        return(df)
+                        
+                             })
+```
+
+```{r}
+list_dem_xlsx[[4]] %>% View()
+```
+
+
+```{r}
+names(list_dem_xlsx) <- levels_lax
+```
+
+```{r}
+options("openxlsx2.fontName" = "Arial")
+
+openxlsx2::write_xlsx(list_dem_xlsx, file = "../table/TableS1.xlsx",
+                      widths = "auto",
+                      font_size = 10,
+                      font_name = "Arial"
+                      )
+```
